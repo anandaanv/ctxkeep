@@ -55,6 +55,8 @@ export interface LogEntry {
   failed: boolean;
   spilled: boolean;
   readsArchive: boolean;
+  /** A shell command that only prints files, so its output is really a file read. */
+  printsFiles: boolean;
   id: string;
   ms: number;
 }

@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { DEFAULTS } from '../src/core/config.ts';
-import { decide } from '../src/core/rules.ts';
+import { parseHook } from '../src/adapters/copilot.ts';
+import { DEFAULTS, loadConfig } from '../src/core/config.ts';
+import { decide, printsFiles } from '../src/core/rules.ts';
 import type { ToolOutput } from '../src/core/types.ts';
 import { bash, run, tmp } from './util.ts';
 
@@ -23,10 +24,27 @@ test('rules', () => {
   assert.equal(rule({ text: 'x'.repeat(15000), kind: 'mcp' }), 'pass');
 });
 
+test('commands that only print files are recognised', () => {
+  for (const c of ['cat a.ts', 'cd x && cat a.ts b.ts', "sed -n '1,80p' src/a.ts", 'cat a | head -50', 'head -c 100 f; tail f', 'echo x; cat a.ts 2>/dev/null']) assert.ok(printsFiles(c), c);
+  for (const c of ['npm test', 'npm test | tail -50', 'cat a && npm test', 'cat > f <<E\nx\nE', "sed -i 's/a/b/' f", 'git log', 'echo hi', 'cat a > b', 'cat', '']) assert.ok(!printsFiles(c), c);
+});
+
+test('bad config values fall back, and a zero tail keeps no tail', () => {
+  const root = tmp();
+  fs.writeFileSync(path.join(root, 'ctxkeep.json'), JSON.stringify({ errorPatterns: ['('], shellTail: 0, shellHead: 'x' }));
+  const c = loadConfig(root);
+  assert.deepEqual([c.errorPatterns, c.shellTail, c.shellHead], [DEFAULTS.errorPatterns, 0, 40]);
+  assert.equal(decide(out({ text: LONG }), c, [], 'h').rule, 'shell');
+});
+
+test('Copilot compaction ends repeat detection', () => {
+  assert.equal(parseHook({ sessionId: 's', cwd: '/', trigger: 'auto', transcriptPath: '/t' }).type, 'compact');
+});
+
 // Hand count. One 5,000-token shell output, then 3 calls on Opus 5.6 with 1-hour cache writes.
 //   Kept: 120 lines of 19 characters joined by 119 newlines = 2,399 characters = 600 tokens. Gross = 4,400.
-//   Notice: "[ctxkeep T000] 880 of 1000 lines hidden. Full output: .ctxkeep/s/00000000/T000.txt" (83) + newline
-//   + "Search or read that file by line range if you need more. Do not rerun the command." (82) = 166 = 42 tokens. Net = 4,358.
+//   Notice: "[ctxkeep T000] 880 of 1000 lines hidden. Full output: .ctxkeep/s/00000000/T000.txt" (82) + newline
+//   + "Search or read that file by line range if you need more. Do not rerun the command." (82) = 165 = 42 tokens. Net = 4,358.
 //   Cost: 4,358 x ($8 write + 2 x $0.20 read) / 1M = $0.0366.
 //   Actual: call 1: 100 in, 10 out. calls 2-4: 10 in, 1,000 write (1 h), 5,000 read, 10 out.
 //   = (130 x 4 + 3,000 x 8 + 15,000 x 0.2 + 40 x 20) / 1M = $0.02832.

@@ -13,6 +13,8 @@ export const DEFAULTS: Config = {
   excludeTools: [],
 };
 
+const validPatterns = (v: unknown) => { try { return Array.isArray(v) && v.every((x) => typeof x === 'string' && new RegExp(x)); } catch { return false; } };
+
 /** Reads ctxkeep.json. Unknown or wrongly typed values fall back to the defaults. */
 export function loadConfig(root: string): Config {
   let raw: Record<string, unknown>;
@@ -20,6 +22,7 @@ export function loadConfig(root: string): Config {
   const out: Record<string, unknown> = { ...DEFAULTS };
   for (const [k, d] of Object.entries(DEFAULTS)) {
     const v = raw?.[k];
+    if (k === 'errorPatterns' && !validPatterns(v)) continue;
     if (Array.isArray(d) ? Array.isArray(v) && v.every((x) => typeof x === 'string') : typeof v === 'number' && v >= 0) out[k] = v;
   }
   return out as unknown as Config;

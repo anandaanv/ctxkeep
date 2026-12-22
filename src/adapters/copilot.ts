@@ -31,8 +31,10 @@ function build(id: string, tool: string, input: unknown, text: string, failed: b
 /** Handles .github/hooks payloads and the Claude-style ones Copilot CLI sends to .claude/settings.json hooks. */
 export function parseHook(p: Obj): HookEvent {
   const base = { harness: 'copilot' as const, session: str(p.sessionId ?? p.session_id), cwd: str(p.cwd) || process.cwd(), transcript: str(p.transcriptPath) || undefined };
-  if (base.transcript) return { ...base, type: 'meta' };
+  if (base.transcript && !('trigger' in p)) return { ...base, type: 'meta' };
   const tool = str(p.toolName ?? p.tool_name), result = p.toolResult?.textResultForLlm ?? p.tool_result?.text_result_for_llm;
+  // preCompact, from the shape in Copilot's own type file; no compaction was recorded.
+  if (!tool && 'trigger' in p && base.session) return { ...base, transcript: undefined, type: 'compact' };
   if (!tool) return { type: 'ignore' };
   if (!base.session) throw new Error('hook payload has no session id');
   const failed = typeof result !== 'string';

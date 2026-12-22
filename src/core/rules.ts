@@ -7,6 +7,12 @@ export const sha = (s: string): string => createHash('sha256').update(s).digest(
 
 export interface Decision { rule: string; original: number; sent: number; notice: number }
 
+/** A command that only prints files (cat, sed -n, head, tail, nl), possibly several joined together or cut by head or tail. */
+export function printsFiles(command: string): boolean {
+  const parts = command.split(/\s*(?:&&|\|\||[;|\n])\s*/).filter((p) => p && !/^(cd|echo|printf|true|#)\b|^#/.test(p));
+  return parts.length > 0 && /[\w./-]/.test(parts[0]!.split(/\s+/).slice(1).join('')) && parts.every((p) => /^(cat|head|tail|nl|bat)\b|^sed\s+(-\w*n\w*)\b/.test(p)) && !/>\s*[^&\s]|<</.test(command.replace(/2>\s*(&1|\/dev\/null)/g, ''));
+}
+
 const notice = (label: string, hidden: number, total: number) =>
   `[ctxkeep ${label}] ${hidden} of ${total} lines hidden. Full output: .ctxkeep/s/00000000/${label}.txt\n` +
   'Search or read that file by line range if you need more. Do not rerun the command.';
@@ -17,7 +23,7 @@ function trimShell(text: string, c: Config, label: string): { body: string; noti
   const re = new RegExp(c.errorPatterns.join('|') || '(?!)', 'i');
   const middle = lines.slice(c.shellHead, lines.length - c.shellTail);
   const errors = middle.filter((l) => re.test(l)).slice(0, c.shellErrors);
-  const body = [...lines.slice(0, c.shellHead), ...errors, ...lines.slice(-c.shellTail)].join('\n');
+  const body = [...lines.slice(0, c.shellHead), ...errors, ...lines.slice(lines.length - c.shellTail)].join('\n');
   return { body, notice: notice(label, middle.length - errors.length, lines.length) };
 }
 

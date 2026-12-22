@@ -35,12 +35,12 @@ export interface Totals {
   original: number; gross: Record<string, number>; notices: number; labels: number; harnessShortened: number; blockedFailed: number;
   savedUsd: number; actualUsd: number; unpriced: string[]; savedPriced: boolean;
   calls: number; usage: { input: number; write5m: number; write1h: number; read: number; output: number };
-  rerun: number; readBack: number; calChars: number; calTokens: number; ms: number[];
+  rerun: number; shellTrims: number; fileReadGross: number; fileReadUsd: number; readBack: number; calChars: number; calTokens: number; ms: number[];
 }
 export const empty = (): Totals => ({
   sessions: 0, withTranscript: 0, outputs: 0, trimmed: 0, unsized: 0, transcriptOutputs: 0, matched: 0, original: 0, gross: {}, notices: 0, labels: 0,
   harnessShortened: 0, blockedFailed: 0, savedUsd: 0, actualUsd: 0, unpriced: [], savedPriced: true, calls: 0,
-  usage: { input: 0, write5m: 0, write1h: 0, read: 0, output: 0 }, rerun: 0, readBack: 0, calChars: 0, calTokens: 0, ms: [],
+  usage: { input: 0, write5m: 0, write1h: 0, read: 0, output: 0 }, rerun: 0, shellTrims: 0, fileReadGross: 0, fileReadUsd: 0, readBack: 0, calChars: 0, calTokens: 0, ms: [],
 });
 const TRIMS = new Set(['repeat-read', 'shell', 'mcp']);
 
@@ -95,12 +95,16 @@ export function add(T: Totals, entries: Entry[], t: Transcript | null, prices: P
     if (trims) {
       const g = original - (e.sent - e.notice);
       T.trimmed++; T.gross[e.rule] = (T.gross[e.rule] ?? 0) + g; T.notices += e.notice; net = g - e.notice;
+      if (e.kind === 'shell') T.shellTrims++;
+      if (e.printsFiles) T.fileReadGross += g;
     } else if (e.label) { T.labels += LABEL_COST; net = -LABEL_COST; }
     // First call after the output writes it to the cache; every later call reads it again.
     after.get(e.id)?.forEach((c, i) => {
       const p = priceOf(prices, c.model);
       if (!p) { T.savedPriced = false; return; }
-      T.savedUsd += (net * (i ? p.read : c.write1h > c.write5m ? p.write1h : c.write5m ? p.write5m : p.input)) / 1e6;
+      const usd = (net * (i ? p.read : c.write1h > c.write5m ? p.write1h : c.write5m ? p.write5m : p.input)) / 1e6;
+      T.savedUsd += usd;
+      if (trims && e.printsFiles) T.fileReadUsd += usd;
     });
   }
 }
@@ -126,12 +130,14 @@ export function summarise(T: Totals) {
     netCostSavedUsd: est(cost, 'estimated tokens x real later calls x list price'),
     netCostSavedPercent: est(pct, 'of actual cost below; assumes trimming causes no extra calls'),
     netCostSavedPercentCalibrated: est(pct !== null && cpt ? r2((pct * 4) / cpt, 2) : null, 'same, using measured characters per token instead of 4'),
+    fileReadsThroughShell: { grossTokens: est(T.fileReadGross, 'part of the shell rule: cat, sed -n, head or tail of a file, which the model may need in full'),
+      netCostSavedPercentWithout: est(pct === null ? null : r2(((T.savedUsd - T.fileReadUsd) / T.actualUsd) * 100, 2), 'net cost saved if those pass untouched') },
     gate: pct === null ? 'unknown' : pct >= GATE ? `pass (>= ${GATE}%)` : `below ${GATE}%`,
     actualUsage: { apiCalls: real(T.calls), input: real(T.usage.input), cacheWrite5m: real(T.usage.write5m), cacheWrite1h: real(T.usage.write1h), cacheRead: real(T.usage.read), output: real(T.usage.output) },
     actualCostUsd: { ...real(actual), note: T.unpriced.length ? `no price for ${T.unpriced.join(', ')}` : 'real tokens x list price' },
     charsPerToken: { ...real(cpt), note: 'tool-result characters / real prompt growth' },
     refetchRate: none('nothing is hidden in observe mode'),
-    rerunRateProxy: est(T.trimmed ? r2((T.rerun / T.trimmed) * 100, 1) : null, 'would-trim shell outputs whose exact command ran again, %'),
+    rerunRateProxy: est(T.shellTrims ? r2((T.rerun / T.shellTrims) * 100, 1) : null, 'would-trim shell outputs whose exact command ran again, %'),
     archiveReadBacks: { value: T.readBack, basis: 'real' as Basis, note: "reads of files where the harness itself saved long output" },
     keptLineUse: none('no kept lines before M3'),
     harnessAlreadyRemoved: est(T.harnessShortened, 'tokens the harness moved to disk by itself; not counted as savings'),
@@ -148,8 +154,8 @@ export function format(s: ReturnType<typeof summarise>): string {
     ['Tool outputs', `${s.toolOutputs}, of which ${s.wouldTrim} would be trimmed${s.unsizedOutputs ? `, ${s.unsizedOutputs} of unknown size` : ''}`],
     ['Hook coverage', n(s.hookCoverage, '', '%')], ['Tool output tokens', n(s.toolOutputTokens)],
     ['Gross tokens removed', n(s.grossTokensRemoved)], ...Object.entries(s.grossByRule).map(([k, v]): [string, string] => [`  by ${k}`, n(v)]),
-    ['Overhead', n(s.overheadTokens)], ['Net tokens saved', n(s.netTokensSaved)], ['Net cost saved', n(s.netCostSavedUsd, '$')],
-    ['  share of actual cost', n(s.netCostSavedPercent, '', '%')], ['  same, calibrated', n(s.netCostSavedPercentCalibrated, '', '%')], ['  M0 gate', s.gate],
+    ['  of it, files via shell', n(s.fileReadsThroughShell.grossTokens)], ['Overhead', n(s.overheadTokens)], ['Net tokens saved', n(s.netTokensSaved)], ['Net cost saved', n(s.netCostSavedUsd, '$')],
+    ['  share of actual cost', n(s.netCostSavedPercent, '', '%')], ['  same, calibrated', n(s.netCostSavedPercentCalibrated, '', '%')], ['  without those files', n(s.fileReadsThroughShell.netCostSavedPercentWithout, '', '%')], ['  M0 gate', s.gate],
     ['Actual API calls', n(s.actualUsage.apiCalls)], ['  input', n(s.actualUsage.input)], ['  cache write, 5 min', n(s.actualUsage.cacheWrite5m)],
     ['  cache write, 1 hour', n(s.actualUsage.cacheWrite1h)], ['  cache read', n(s.actualUsage.cacheRead)], ['  output', n(s.actualUsage.output)], ['Actual cost', n(s.actualCostUsd, '$')],
     ['Characters per token', n(s.charsPerToken)], ['Re-fetch rate', n(s.refetchRate)], ['  rerun proxy', n(s.rerunRateProxy, '', '%')], ['  read-backs', n(s.archiveReadBacks)],

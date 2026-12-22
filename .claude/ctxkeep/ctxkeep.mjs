@@ -44,6 +44,7 @@ var PREVIEW = 2e3;
 var WRAPPER = 300;
 var SPILL_DIR = /[\\/]tool-results[\\/]|[\\/]\.ctxkeep[\\/]s[\\/]/;
 var SPILLED = /^(<persisted-output>|Error: result \([\d,]+ characters)/;
+var spilledSize = (text) => Number(/^Error: result \(([\d,]+)/.exec(text)?.[1]?.replaceAll(",", "")) || 0;
 var kindOf = (tool) => tool === "Bash" ? "shell" : tool === "Read" ? "read" : tool.startsWith("mcp__") ? "mcp" : "other";
 var keyOf = (tool, input) => {
   if (!isObj(input)) return void 0;
@@ -65,7 +66,7 @@ function render(tool, r) {
   }
   if (tool.startsWith("mcp__")) {
     const text = typeof r === "string" || Array.isArray(r) ? blocksText(r) : isObj(r) ? JSON.stringify(r) : null;
-    return text === null ? null : { text, spilled: SPILLED.test(text), full: Number(/^Error: result \(([\d,]+)/.exec(text)?.[1]?.replaceAll(",", "")) || text.length };
+    return text === null ? null : { text, spilled: SPILLED.test(text), full: spilledSize(text) || text.length };
   }
   if (tool === "Grep" && isObj(r) && typeof r.content === "string" && r.mode === "content") return { text: r.content };
   if ((tool === "Grep" || tool === "Glob") && isObj(r) && Array.isArray(r.filenames)) return { text: r.filenames.join("\n") };
@@ -161,7 +162,7 @@ function readTranscript(file) {
             replaceable: !failed,
             spilled,
             body: tool === "Read" ? text.replace(/\n*<system-reminder>[\s\S]*$/, "").replace(/^ *\d+\t/gm, "") : void 0,
-            fullChars: spilled && Number(e.toolUseResult?.persistedOutputSize) || text.length,
+            fullChars: spilled && (Number(e.toolUseResult?.persistedOutputSize) || spilledSize(text)) || text.length,
             readsArchive: readsArchive(use.input)
           };
           out.events.push({ type: "output", agent, output });
@@ -235,8 +236,9 @@ function build(id, tool, input, text, failed) {
 }
 function parseHook2(p) {
   const base = { harness: "copilot", session: str2(p.sessionId ?? p.session_id), cwd: str2(p.cwd) || process.cwd(), transcript: str2(p.transcriptPath) || void 0 };
-  if (base.transcript) return { ...base, type: "meta" };
+  if (base.transcript && !("trigger" in p)) return { ...base, type: "meta" };
   const tool = str2(p.toolName ?? p.tool_name), result = p.toolResult?.textResultForLlm ?? p.tool_result?.text_result_for_llm;
+  if (!tool && "trigger" in p && base.session) return { ...base, transcript: void 0, type: "compact" };
   if (!tool) return { type: "ignore" };
   if (!base.session) throw new Error("hook payload has no session id");
   const failed = typeof result !== "string";
@@ -280,6 +282,13 @@ var DEFAULTS = {
   errorPatterns: ["\\berror\\b", "\\bfail(ed|ure|ing)?\\b", "\\bexception\\b", "traceback", "\\bpanic\\b", "\\bfatal\\b"],
   excludeTools: []
 };
+var validPatterns = (v) => {
+  try {
+    return Array.isArray(v) && v.every((x) => typeof x === "string" && new RegExp(x));
+  } catch {
+    return false;
+  }
+};
 function loadConfig(root) {
   let raw;
   try {
@@ -290,6 +299,7 @@ function loadConfig(root) {
   const out = { ...DEFAULTS };
   for (const [k, d] of Object.entries(DEFAULTS)) {
     const v = raw?.[k];
+    if (k === "errorPatterns" && !validPatterns(v)) continue;
     if (Array.isArray(d) ? Array.isArray(v) && v.every((x) => typeof x === "string") : typeof v === "number" && v >= 0) out[k] = v;
   }
   return out;
@@ -328,7 +338,7 @@ function init(self, scope, root) {
   write(settings, JSON.stringify(merged, null, 2) + "\n");
   if (scope === "repo") {
     const h = [{ type: "command", bash: "node .claude/ctxkeep/ctxkeep.mjs hook", timeoutSec: 5 }], file = path4.join(root, ".github", "hooks", "ctxkeep.json");
-    write(file, JSON.stringify({ version: 1, hooks: { postToolUse: h, postToolUseFailure: h, agentStop: h } }, null, 2) + "\n");
+    write(file, JSON.stringify({ version: 1, hooks: { postToolUse: h, postToolUseFailure: h, preCompact: h, agentStop: h } }, null, 2) + "\n");
     done.push(file);
   }
   return done;
@@ -338,6 +348,10 @@ function init(self, scope, root) {
 import { createHash } from "node:crypto";
 var estTokens = (chars) => Math.ceil(chars / 4);
 var sha = (s) => createHash("sha256").update(s).digest("hex");
+function printsFiles(command) {
+  const parts = command.split(/\s*(?:&&|\|\||[;|\n])\s*/).filter((p) => p && !/^(cd|echo|printf|true|#)\b|^#/.test(p));
+  return parts.length > 0 && /[\w./-]/.test(parts[0].split(/\s+/).slice(1).join("")) && parts.every((p) => /^(cat|head|tail|nl|bat)\b|^sed\s+(-\w*n\w*)\b/.test(p)) && !/>\s*[^&\s]|<</.test(command.replace(/2>\s*(&1|\/dev\/null)/g, ""));
+}
 var notice = (label, hidden, total) => `[ctxkeep ${label}] ${hidden} of ${total} lines hidden. Full output: .ctxkeep/s/00000000/${label}.txt
 Search or read that file by line range if you need more. Do not rerun the command.`;
 function trimShell(text, c, label) {
@@ -346,7 +360,7 @@ function trimShell(text, c, label) {
   const re = new RegExp(c.errorPatterns.join("|") || "(?!)", "i");
   const middle = lines.slice(c.shellHead, lines.length - c.shellTail);
   const errors = middle.filter((l) => re.test(l)).slice(0, c.shellErrors);
-  const body = [...lines.slice(0, c.shellHead), ...errors, ...lines.slice(-c.shellTail)].join("\n");
+  const body = [...lines.slice(0, c.shellHead), ...errors, ...lines.slice(lines.length - c.shellTail)].join("\n");
   return { body, notice: notice(label, middle.length - errors.length, lines.length) };
 }
 function repeatOf(o, hash, history) {
@@ -459,6 +473,7 @@ function toEntry(ev, c, history, label, ms, t = (/* @__PURE__ */ new Date()).toI
     failed: o.failed,
     spilled: o.spilled,
     readsArchive: o.readsArchive,
+    printsFiles: o.kind === "shell" && printsFiles(o.key ?? ""),
     id: o.id,
     ms: Math.round(ms * 10) / 10
   };
@@ -471,7 +486,7 @@ function record(ev, c) {
     if (ev.type === "meta") prune(store, dir);
     return;
   }
-  if (!claim(path5.join(dir, "claims", `id-${sha(ev.output.id).slice(0, 32)}`))) return;
+  if (ev.output.id && !claim(path5.join(dir, "claims", `id-${sha(ev.output.id).slice(0, 32)}`))) return;
   const history = readLog(dir);
   if (ev.transcript && !history.some((e) => e.type !== "output" && e.transcript === ev.transcript))
     append(dir, { v: 1, type: "meta", t: (/* @__PURE__ */ new Date()).toISOString(), session: ev.session, harness: ev.harness, transcript: ev.transcript });
@@ -550,6 +565,9 @@ var empty = () => ({
   calls: 0,
   usage: { input: 0, write5m: 0, write1h: 0, read: 0, output: 0 },
   rerun: 0,
+  shellTrims: 0,
+  fileReadGross: 0,
+  fileReadUsd: 0,
   readBack: 0,
   calChars: 0,
   calTokens: 0,
@@ -622,6 +640,8 @@ function add(T, entries, t, prices, logged) {
       T.gross[e.rule] = (T.gross[e.rule] ?? 0) + g;
       T.notices += e.notice;
       net = g - e.notice;
+      if (e.kind === "shell") T.shellTrims++;
+      if (e.printsFiles) T.fileReadGross += g;
     } else if (e.label) {
       T.labels += LABEL_COST;
       net = -LABEL_COST;
@@ -632,7 +652,9 @@ function add(T, entries, t, prices, logged) {
         T.savedPriced = false;
         return;
       }
-      T.savedUsd += net * (i ? p.read : c.write1h > c.write5m ? p.write1h : c.write5m ? p.write5m : p.input) / 1e6;
+      const usd = net * (i ? p.read : c.write1h > c.write5m ? p.write1h : c.write5m ? p.write5m : p.input) / 1e6;
+      T.savedUsd += usd;
+      if (trims && e.printsFiles) T.fileReadUsd += usd;
     });
   }
 }
@@ -660,12 +682,16 @@ function summarise(T) {
     netCostSavedUsd: est(cost, "estimated tokens x real later calls x list price"),
     netCostSavedPercent: est(pct, "of actual cost below; assumes trimming causes no extra calls"),
     netCostSavedPercentCalibrated: est(pct !== null && cpt ? r2(pct * 4 / cpt, 2) : null, "same, using measured characters per token instead of 4"),
+    fileReadsThroughShell: {
+      grossTokens: est(T.fileReadGross, "part of the shell rule: cat, sed -n, head or tail of a file, which the model may need in full"),
+      netCostSavedPercentWithout: est(pct === null ? null : r2((T.savedUsd - T.fileReadUsd) / T.actualUsd * 100, 2), "net cost saved if those pass untouched")
+    },
     gate: pct === null ? "unknown" : pct >= GATE ? `pass (>= ${GATE}%)` : `below ${GATE}%`,
     actualUsage: { apiCalls: real(T.calls), input: real(T.usage.input), cacheWrite5m: real(T.usage.write5m), cacheWrite1h: real(T.usage.write1h), cacheRead: real(T.usage.read), output: real(T.usage.output) },
     actualCostUsd: { ...real(actual), note: T.unpriced.length ? `no price for ${T.unpriced.join(", ")}` : "real tokens x list price" },
     charsPerToken: { ...real(cpt), note: "tool-result characters / real prompt growth" },
     refetchRate: none("nothing is hidden in observe mode"),
-    rerunRateProxy: est(T.trimmed ? r2(T.rerun / T.trimmed * 100, 1) : null, "would-trim shell outputs whose exact command ran again, %"),
+    rerunRateProxy: est(T.shellTrims ? r2(T.rerun / T.shellTrims * 100, 1) : null, "would-trim shell outputs whose exact command ran again, %"),
     archiveReadBacks: { value: T.readBack, basis: "real", note: "reads of files where the harness itself saved long output" },
     keptLineUse: none("no kept lines before M3"),
     harnessAlreadyRemoved: est(T.harnessShortened, "tokens the harness moved to disk by itself; not counted as savings"),
@@ -682,11 +708,13 @@ function format(s) {
     ["Tool output tokens", n(s.toolOutputTokens)],
     ["Gross tokens removed", n(s.grossTokensRemoved)],
     ...Object.entries(s.grossByRule).map(([k, v]) => [`  by ${k}`, n(v)]),
+    ["  of it, files via shell", n(s.fileReadsThroughShell.grossTokens)],
     ["Overhead", n(s.overheadTokens)],
     ["Net tokens saved", n(s.netTokensSaved)],
     ["Net cost saved", n(s.netCostSavedUsd, "$")],
     ["  share of actual cost", n(s.netCostSavedPercent, "", "%")],
     ["  same, calibrated", n(s.netCostSavedPercentCalibrated, "", "%")],
+    ["  without those files", n(s.fileReadsThroughShell.netCostSavedPercentWithout, "", "%")],
     ["  M0 gate", s.gate],
     ["Actual API calls", n(s.actualUsage.apiCalls)],
     ["  input", n(s.actualUsage.input)],

@@ -36,7 +36,7 @@ export function init(self: string, scope: 'user' | 'repo', root: string): string
   write(settings, JSON.stringify(merged, null, 2) + '\n');
   if (scope === 'repo') {
     const h = [{ type: 'command', bash: 'node .claude/ctxkeep/ctxkeep.mjs hook', timeoutSec: 5 }], file = path.join(root, '.github', 'hooks', 'ctxkeep.json');
-    write(file, JSON.stringify({ version: 1, hooks: { postToolUse: h, postToolUseFailure: h, agentStop: h } }, null, 2) + '\n');
+    write(file, JSON.stringify({ version: 1, hooks: { postToolUse: h, postToolUseFailure: h, preCompact: h, agentStop: h } }, null, 2) + '\n');
     done.push(file);
   }
   return done;

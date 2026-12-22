@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Config } from './config.ts';
-import { decide, estTokens, sha } from './rules.ts';
+import { decide, estTokens, printsFiles, sha } from './rules.ts';
 import type { Entry, HookEvent, LogEntry } from './types.ts';
 
 const WEEK = 7 * 24 * 3600 * 1000;
@@ -52,7 +52,7 @@ export function toEntry(ev: Extract<HookEvent, { type: 'output' }>, c: Config, h
     v: 1, type: 'output', t, session: ev.session, harness: ev.harness, agent: o.agent,
     label: d.original > c.labelMin ? label() : null,
     tool: o.tool, kind: o.kind, ...d, full: estTokens(o.fullChars), sized: o.sized, hash, key: o.key ? sha(o.key) : null,
-    failed: o.failed, spilled: o.spilled, readsArchive: o.readsArchive, id: o.id, ms: Math.round(ms * 10) / 10,
+    failed: o.failed, spilled: o.spilled, readsArchive: o.readsArchive, printsFiles: o.kind === 'shell' && printsFiles(o.key ?? ''), id: o.id, ms: Math.round(ms * 10) / 10,
   };
 }
 
@@ -65,7 +65,7 @@ export function record(ev: HookEvent, c: Config): void {
     return;
   }
   // Two install routes, or Copilot loading both hook files, fire twice for one call. The first claims it.
-  if (!claim(path.join(dir, 'claims', `id-${sha(ev.output.id).slice(0, 32)}`))) return;
+  if (ev.output.id && !claim(path.join(dir, 'claims', `id-${sha(ev.output.id).slice(0, 32)}`))) return;
   const history = readLog(dir);
   if (ev.transcript && !history.some((e) => e.type !== 'output' && e.transcript === ev.transcript))
     append(dir, { v: 1, type: 'meta', t: new Date().toISOString(), session: ev.session, harness: ev.harness, transcript: ev.transcript });

@@ -15,6 +15,13 @@
         "timeoutSec": 5
       }
     ],
+    "preCompact": [
+      {
+        "type": "command",
+        "bash": "node .claude/ctxkeep/ctxkeep.mjs hook",
+        "timeoutSec": 5
+      }
+    ],
     "agentStop": [
       {
         "type": "command",

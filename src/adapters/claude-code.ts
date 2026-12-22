@@ -12,6 +12,8 @@ const PREVIEW = 2000, WRAPPER = 300;
 const SPILL_DIR = /[\\/]tool-results[\\/]|[\\/]\.ctxkeep[\\/]s[\\/]/;
 const SPILLED = /^(<persisted-output>|Error: result \([\d,]+ characters)/;
 
+const spilledSize = (text: string) => Number(/^Error: result \(([\d,]+)/.exec(text)?.[1]?.replaceAll(',', '')) || 0;
+
 const kindOf = (tool: string): Kind => (tool === 'Bash' ? 'shell' : tool === 'Read' ? 'read' : tool.startsWith('mcp__') ? 'mcp' : 'other');
 const keyOf = (tool: string, input: unknown): string | undefined => {
   if (!isObj(input)) return undefined;
@@ -36,7 +38,7 @@ function render(tool: string, r: unknown): { text: string; body?: string; spille
   }
   if (tool.startsWith('mcp__')) {
     const text = typeof r === 'string' || Array.isArray(r) ? blocksText(r) : isObj(r) ? JSON.stringify(r) : null;
-    return text === null ? null : { text, spilled: SPILLED.test(text), full: Number(/^Error: result \(([\d,]+)/.exec(text)?.[1]?.replaceAll(',', '')) || text.length };
+    return text === null ? null : { text, spilled: SPILLED.test(text), full: spilledSize(text) || text.length };
   }
   if (tool === 'Grep' && isObj(r) && typeof r.content === 'string' && r.mode === 'content') return { text: r.content };
   if ((tool === 'Grep' || tool === 'Glob') && isObj(r) && Array.isArray(r.filenames)) return { text: r.filenames.join('\n') };
@@ -97,7 +99,7 @@ export function readTranscript(file: string): Transcript {
           const output: ToolOutput = {
             id: b.tool_use_id, agent, tool, kind: kindOf(tool), text, sized: true, key: keyOf(tool, use.input), failed, replaceable: !failed, spilled,
             body: tool === 'Read' ? text.replace(/\n*<system-reminder>[\s\S]*$/, '').replace(/^ *\d+\t/gm, '') : undefined,
-            fullChars: (spilled && Number(e.toolUseResult?.persistedOutputSize)) || text.length, readsArchive: readsArchive(use.input),
+            fullChars: (spilled && (Number(e.toolUseResult?.persistedOutputSize) || spilledSize(text))) || text.length, readsArchive: readsArchive(use.input),
           };
           out.events.push({ type: 'output', agent, output });
         }

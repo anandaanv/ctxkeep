@@ -13,7 +13,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "build": "esbuild src/cli.ts --bundle --platform=node --target=node22 --format=esm --outfile=dist/ctxkeep.mjs --banner:js='#!/usr/bin/env node'",
-    "test": "node --test 'test/*.test.ts'",
+    "test": "node --test 'test/*.test.ts' 'poc/*.test.mjs'",
     "check": "npm run typecheck && npm run build && npm test"
   },
   "devDependencies": {

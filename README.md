@@ -9,6 +9,7 @@ By default it only **observes**: the hook logs the original size of each tool ou
 - [Findings](docs/findings.md): what each harness really does, tested, and where the spec was wrong
 - [First savings report](docs/savings-report.md)
 - [With and without trimming](docs/with-without.md): one real task, four runs per side, no measurable saving
+- [Cache POC](poc/README.md): a proxy and simulator for cheaper use of the prompt cache
 - [Cloud setup](docs/cloud-setup.md): the setup script to paste, and its limits
 
 ## Use

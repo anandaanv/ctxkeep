@@ -1,0 +1,9 @@
+[{"name":"Bash","input":{"command":"cat a.py","description":"a"}},
+ {"parallel":[{"name":"Read","input":{"file_path":"b.py"}},{"name":"Bash","input":{"command":"grep -n item a.py b.py","description":"grep"}}]},
+ {"name":"Edit","input":{"file_path":"b.py","old_string":"item 40 = 40","new_string":"item 40 = 41"}},
+ {"name":"Bash","input":{"command":"cat c.py","description":"c"}},
+ {"name":"Bash","input":{"command":"echo ok","description":"small"}},
+ {"name":"Bash","input":{"command":"seq 1 3000","description":"tests"}},
+ {"name":"Read","input":{"file_path":"b.py","offset":30,"limit":20}},
+ {"name":"Bash","input":{"command":"seq 5000 6500","description":"more"}},
+ {"name":"Bash","input":{"command":"echo done","description":"small"}}]

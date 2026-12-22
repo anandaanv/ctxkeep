@@ -1,0 +1,5 @@
+[{"name":"Bash","input":{"command":"cat a.py","description":"a"}},
+ {"name":"Bash","input":{"command":"sleep 9; echo ok","description":"a pause longer than the cache lifetime"}},
+ {"name":"Bash","input":{"command":"cat b.py","description":"b"}},
+ {"name":"Bash","input":{"command":"sleep 9; echo ok","description":"another pause"}},
+ {"name":"Bash","input":{"command":"echo done","description":"small"}}]

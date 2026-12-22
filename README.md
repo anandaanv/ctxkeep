@@ -1,1 +1,36 @@
 # ctxkeep
+
+ctxkeep measures how many tokens tool outputs add to a Claude Code or GitHub Copilot CLI session, and how many a set of trim rules would remove.
+
+This is milestone M0: **observe mode only**. The hook logs the original size of each tool output and the size it would have sent. It changes nothing, prints nothing and always exits 0.
+
+- [Findings](docs/findings.md): what each harness really does, tested, and where the spec was wrong
+- [First savings report](docs/savings-report.md)
+- [Cloud setup](docs/cloud-setup.md): the setup script to paste, and its limits
+
+## Use
+
+Needs Node 22. No runtime dependencies, no network calls.
+
+```bash
+node dist/ctxkeep.mjs init          # this repository: .claude/ and .github/hooks/
+node dist/ctxkeep.mjs init --user   # every repository of this user: ~/.claude/
+node dist/ctxkeep.mjs report        # latest session; --all for every session, --json for scripts
+node dist/ctxkeep.mjs replay <transcript.jsonl>   # the same report for a session that had no hook
+node dist/ctxkeep.mjs purge         # delete the logs
+```
+
+Installing both ways is safe: each tool call is logged once. `CTXKEEP=off` disables the hook, and `CTXKEEP_DIR` moves the log.
+
+The log is in `.ctxkeep/`, which hides itself from git. It holds token counts, tool names and hashes. It never holds outputs, commands or paths. Logs older than 7 days are deleted when a session starts.
+
+Limits, error patterns and excluded tools can be set in `ctxkeep.json`; the names and defaults are in `src/core/config.ts`. Prices are in `prices.json`. A model that is not listed gets token counts but no costs.
+
+## Develop
+
+```bash
+npm ci
+npm run check    # typecheck, build, tests
+```
+
+`dist/ctxkeep.mjs` is committed, and CI fails if it does not match the source. `bench/harness/` holds the scripts that produced the findings: they run the real harnesses against a local stand-in for the model API.

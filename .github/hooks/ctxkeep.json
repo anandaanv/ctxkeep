@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "hooks": {
+    "postToolUse": [
+      {
+        "type": "command",
+        "bash": "node .claude/ctxkeep/ctxkeep.mjs hook",
+        "timeoutSec": 5
+      }
+    ],
+    "postToolUseFailure": [
+      {
+        "type": "command",
+        "bash": "node .claude/ctxkeep/ctxkeep.mjs hook",
+        "timeoutSec": 5
+      }
+    ],
+    "agentStop": [
+      {
+        "type": "command",
+        "bash": "node .claude/ctxkeep/ctxkeep.mjs hook",
+        "timeoutSec": 5
+      }
+    ]
+  }
+}

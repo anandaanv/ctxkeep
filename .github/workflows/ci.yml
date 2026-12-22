@@ -13,4 +13,4 @@ jobs:
       - run: npm ci
       - run: npm run check
       - name: The committed bundle matches the source
-        run: git diff --exit-code dist
+        run: git diff --exit-code dist && cmp dist/ctxkeep.mjs .claude/ctxkeep/ctxkeep.mjs

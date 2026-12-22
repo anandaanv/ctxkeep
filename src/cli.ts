@@ -22,7 +22,8 @@ options: --dir <path> project to use, --prices <file> price list to use`;
 function hook(): void {
   process.exitCode = 0;
   if (process.env.CTXKEEP === 'off') return;
-  let cwd = process.cwd();
+  let cwd = '/';
+  try { cwd = process.cwd(); } catch { /* the working directory was deleted; the payload names one */ }
   setTimeout(() => { logError(cwd, new Error('hook hit its 2-second limit')); process.exit(0); }, 2000);
   process.stdin.on('error', () => process.exit(0));
   const chunks: Buffer[] = [];
@@ -64,4 +65,7 @@ function main(argv: string[]): void {
   else if (cmd === 'purge') for (const f of ['s', 'errors.log']) fs.rmSync(path.join(storeDir(root), f), { recursive: true, force: true });
   else { console.log(USAGE); if (cmd && !/^(--help|-h|help)$/.test(cmd)) process.exitCode = 1; }
 }
-try { main(process.argv.slice(2)); } catch (e) { console.error(`ctxkeep: ${(e as Error).message}`); process.exitCode = 1; }
+try { main(process.argv.slice(2)); } catch (e) { 
+  if (process.argv[2] === 'hook') process.exit(0);
+  console.error(`ctxkeep: ${(e as Error).message}`); process.exitCode = 1;
+}

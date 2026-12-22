@@ -17,11 +17,15 @@ export function findRoot(cwd: string): string {
 export const storeDir = (root: string): string => process.env.CTXKEEP_DIR ?? path.join(root, '.ctxkeep');
 const safe = (s: string) => s.replace(/[^\w.-]/g, '_').replace(/^\.+/, '_').slice(0, 100) || 'unknown';
 
+/** Creates the store with a .gitignore that hides it; rewrites one that a full disk left empty. */
+function ensureStore(store: string): void {
+  const f = path.join(store, '.gitignore');
+  if (fs.statSync(f, { throwIfNoEntry: false })?.size) return;
+  fs.mkdirSync(store, { recursive: true, mode: 0o700 });
+  fs.writeFileSync(f, '*\n');
+}
 function ensure(store: string, session: string): string {
-  if (!fs.existsSync(path.join(store, '.gitignore'))) {
-    fs.mkdirSync(store, { recursive: true, mode: 0o700 });
-    fs.writeFileSync(path.join(store, '.gitignore'), '*\n');
-  }
+  ensureStore(store);
   const dir = path.join(store, 's', safe(session));
   fs.mkdirSync(path.join(dir, 'claims'), { recursive: true, mode: 0o700 });
   return dir;
@@ -43,7 +47,8 @@ export function readLog(dir: string): Entry[] {
   try { raw = fs.readFileSync(path.join(dir, 'log.jsonl'), 'utf8'); } catch { return []; }
   return raw.split('\n').flatMap((l) => { try { return l ? [JSON.parse(l) as Entry] : []; } catch { return []; } });
 }
-const append = (dir: string, e: Entry) => fs.appendFileSync(path.join(dir, 'log.jsonl'), JSON.stringify(e) + '\n', { mode: 0o600 });
+/** Starts with a newline too, so a line cut short by a full disk cannot swallow this one. Readers skip blank lines. */
+const append = (dir: string, e: Entry) => fs.appendFileSync(path.join(dir, 'log.jsonl'), '\n' + JSON.stringify(e) + '\n', { mode: 0o600 });
 
 /** Builds the log line for one output. Holds hashes, never the output, command or path. */
 export function toEntry(ev: Extract<HookEvent, { type: 'output' }>, c: Config, history: Entry[], label: () => string, ms: number, t = new Date().toISOString()): LogEntry {
@@ -65,7 +70,12 @@ export function record(ev: HookEvent, c: Config): void {
     return;
   }
   // Two install routes, or Copilot loading both hook files, fire twice for one call. The first claims it.
-  if (ev.output.id && !claim(path.join(dir, 'claims', `id-${sha(ev.output.id).slice(0, 32)}`))) return;
+  const mine = ev.output.id && path.join(dir, 'claims', `id-${sha(ev.output.id).slice(0, 32)}`);
+  if (mine && !claim(mine)) return;
+  try { recordOutput(ev, c, dir); } catch (e) { if (mine) fs.rmSync(mine, { force: true }); throw e; }
+}
+
+function recordOutput(ev: Extract<HookEvent, { type: 'output' }>, c: Config, dir: string): void {
   const history = readLog(dir);
   if (ev.transcript && !history.some((e) => e.type !== 'output' && e.transcript === ev.transcript))
     append(dir, { v: 1, type: 'meta', t: new Date().toISOString(), session: ev.session, harness: ev.harness, transcript: ev.transcript });
@@ -89,7 +99,7 @@ export function logError(cwd: string, e: unknown): void {
   for (const dir of [() => storeDir(findRoot(cwd)), () => os.tmpdir()]) {
     try {
       const d = dir();
-      if (d !== os.tmpdir()) { fs.mkdirSync(d, { recursive: true, mode: 0o700 }); if (!fs.existsSync(path.join(d, '.gitignore'))) fs.writeFileSync(path.join(d, '.gitignore'), '*\n'); }
+      if (d !== os.tmpdir()) ensureStore(d);
       fs.appendFileSync(path.join(d, d === os.tmpdir() ? 'ctxkeep-errors.log' : 'errors.log'), line, { mode: 0o600 });
       return;
     } catch { /* try the next place */ }

@@ -415,11 +415,14 @@ function findRoot(cwd) {
 }
 var storeDir = (root) => process.env.CTXKEEP_DIR ?? path5.join(root, ".ctxkeep");
 var safe = (s) => s.replace(/[^\w.-]/g, "_").replace(/^\.+/, "_").slice(0, 100) || "unknown";
+function ensureStore(store) {
+  const f = path5.join(store, ".gitignore");
+  if (fs5.statSync(f, { throwIfNoEntry: false })?.size) return;
+  fs5.mkdirSync(store, { recursive: true, mode: 448 });
+  fs5.writeFileSync(f, "*\n");
+}
 function ensure(store, session) {
-  if (!fs5.existsSync(path5.join(store, ".gitignore"))) {
-    fs5.mkdirSync(store, { recursive: true, mode: 448 });
-    fs5.writeFileSync(path5.join(store, ".gitignore"), "*\n");
-  }
+  ensureStore(store);
   const dir = path5.join(store, "s", safe(session));
   fs5.mkdirSync(path5.join(dir, "claims"), { recursive: true, mode: 448 });
   return dir;
@@ -452,7 +455,7 @@ function readLog(dir) {
     }
   });
 }
-var append = (dir, e) => fs5.appendFileSync(path5.join(dir, "log.jsonl"), JSON.stringify(e) + "\n", { mode: 384 });
+var append = (dir, e) => fs5.appendFileSync(path5.join(dir, "log.jsonl"), "\n" + JSON.stringify(e) + "\n", { mode: 384 });
 function toEntry(ev, c, history, label, ms, t = (/* @__PURE__ */ new Date()).toISOString()) {
   const o = ev.output, hash = sha(o.body ?? o.text), d = decide(o, c, history, hash);
   return {
@@ -486,7 +489,16 @@ function record(ev, c) {
     if (ev.type === "meta") prune(store, dir);
     return;
   }
-  if (ev.output.id && !claim(path5.join(dir, "claims", `id-${sha(ev.output.id).slice(0, 32)}`))) return;
+  const mine2 = ev.output.id && path5.join(dir, "claims", `id-${sha(ev.output.id).slice(0, 32)}`);
+  if (mine2 && !claim(mine2)) return;
+  try {
+    recordOutput(ev, c, dir);
+  } catch (e) {
+    if (mine2) fs5.rmSync(mine2, { force: true });
+    throw e;
+  }
+}
+function recordOutput(ev, c, dir) {
   const history = readLog(dir);
   if (ev.transcript && !history.some((e) => e.type !== "output" && e.transcript === ev.transcript))
     append(dir, { v: 1, type: "meta", t: (/* @__PURE__ */ new Date()).toISOString(), session: ev.session, harness: ev.harness, transcript: ev.transcript });
@@ -508,10 +520,7 @@ function logError(cwd, e) {
   for (const dir of [() => storeDir(findRoot(cwd)), () => os2.tmpdir()]) {
     try {
       const d = dir();
-      if (d !== os2.tmpdir()) {
-        fs5.mkdirSync(d, { recursive: true, mode: 448 });
-        if (!fs5.existsSync(path5.join(d, ".gitignore"))) fs5.writeFileSync(path5.join(d, ".gitignore"), "*\n");
-      }
+      if (d !== os2.tmpdir()) ensureStore(d);
       fs5.appendFileSync(path5.join(d, d === os2.tmpdir() ? "ctxkeep-errors.log" : "errors.log"), line, { mode: 384 });
       return;
     } catch {
@@ -758,7 +767,11 @@ options: --dir <path> project to use, --prices <file> price list to use`;
 function hook() {
   process.exitCode = 0;
   if (process.env.CTXKEEP === "off") return;
-  let cwd = process.cwd();
+  let cwd = "/";
+  try {
+    cwd = process.cwd();
+  } catch {
+  }
   setTimeout(() => {
     logError(cwd, new Error("hook hit its 2-second limit"));
     process.exit(0);
@@ -821,6 +834,7 @@ function main(argv) {
 try {
   main(process.argv.slice(2));
 } catch (e) {
+  if (process.argv[2] === "hook") process.exit(0);
   console.error(`ctxkeep: ${e.message}`);
   process.exitCode = 1;
 }

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -37,6 +38,29 @@ test('bad input, an unusable folder and unknown shapes exit 0 with no output', (
   for (const r of [null, 5, [], {}, { stdout: 7 }, 'text']) for (const tool_name of ['Bash', 'Read', 'mcp__x__y', 'Edit', 'New'])
     SILENT(run(['hook'], JSON.stringify({ ...JSON.parse(bash(`${tool_name}${JSON.stringify(r)}`, '')), tool_name, tool_response: r }), { CTXKEEP_DIR: dir }), tool_name);
   assert.match(fs.readFileSync(path.join(dir, 'errors.log'), 'utf8'), /no tool_name or session_id/);
+});
+
+test('a deleted working directory still exits 0 and logs', () => {
+  const dir = tmp(), gone = tmp();
+  const r = spawnSync('bash', ['-c', 'cd "$1" && rmdir "$1" && exec "$2" "$3" hook', '-', gone, process.execPath, CLI], { input: bash('a', 'x'), env: { ...process.env, CTXKEEP: '', CTXKEEP_DIR: dir }, encoding: 'utf8' });
+  SILENT(r, 'deleted cwd'); assert.equal(r.stderr, '');
+  assert.equal(log(dir, 's1').filter((e) => e.type === 'output').length, 1);
+});
+
+test('the store recovers from what a full disk leaves behind', () => {
+  const dir = tmp(), s = path.join(dir, 's', 's1');
+  fs.mkdirSync(s, { recursive: true });
+  fs.writeFileSync(path.join(dir, '.gitignore'), '');
+  fs.writeFileSync(path.join(s, 'log.jsonl'), '{"v":1,"type":"outp');
+  SILENT(run(['hook'], bash('a', 'x'), { CTXKEEP_DIR: dir }), 'cut line');
+  assert.equal(fs.readFileSync(path.join(dir, '.gitignore'), 'utf8'), '*\n');
+  assert.match(fs.readFileSync(path.join(s, 'log.jsonl'), 'utf8'), /^.*\n.*"type":"output".*$/m);
+  // An append that fails gives the claim back, so another install can still log the call.
+  fs.rmSync(path.join(s, 'log.jsonl')); fs.mkdirSync(path.join(s, 'log.jsonl'));
+  SILENT(run(['hook'], bash('b', 'x'), { CTXKEEP_DIR: dir }), 'append fails');
+  fs.rmdirSync(path.join(s, 'log.jsonl'));
+  SILENT(run(['hook'], bash('b', 'x'), { CTXKEEP_DIR: dir }), 'retry');
+  assert.equal(log(dir, 's1').filter((e) => e.type === 'output' && e.id === 'b').length, 1);
 });
 
 test('a stalled payload ends at the 2-second limit', async () => {

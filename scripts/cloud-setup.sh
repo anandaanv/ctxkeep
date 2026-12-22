@@ -5,8 +5,8 @@
   set -e
   t=$(mktemp -d)
   curl -fsSL --retry 3 --max-time 60 -o "$t/ctxkeep.mjs" \
-    https://raw.githubusercontent.com/anandaanv/ctxkeep/1f895681b123885f2d7acbda897b7353f5e8a713/dist/ctxkeep.mjs
-  echo "968301acaee1347b7761e4cac2ea31937a1bc6380290eee907dcf5b88223e93b  $t/ctxkeep.mjs" | sha256sum -c -
+    https://raw.githubusercontent.com/anandaanv/ctxkeep/0f4d7ea9e52d75cf4e595ec2a3c0ff1eb5705fbd/dist/ctxkeep.mjs
+  echo "b830e8c07c07c839801362b40283b765874dc593bf52e5efe12aed5d73cce5b9  $t/ctxkeep.mjs" | sha256sum -c -
   node "$t/ctxkeep.mjs" init --user
 ) || echo "ctxkeep was not installed"
 exit 0

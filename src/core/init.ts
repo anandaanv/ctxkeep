@@ -28,10 +28,10 @@ export function mergeSettings(s: Obj, command: string): Obj {
 }
 
 /** user: every repository on this machine. repo: files to commit to one repository. */
-export function init(self: string, scope: 'user' | 'repo', root: string): string[] {
+export function init(self: string, scope: 'user' | 'repo', root: string, on = false): string[] {
   const base = path.join(scope === 'user' ? os.homedir() : root, '.claude');
   const tool = path.join(base, 'ctxkeep', 'ctxkeep.mjs'), settings = path.join(base, 'settings.json'), done = [tool, settings];
-  const merged = mergeSettings(readJson(settings), scope === 'user' ? `node "${tool}" hook` : 'node "$CLAUDE_PROJECT_DIR"/.claude/ctxkeep/ctxkeep.mjs hook');
+  const merged = mergeSettings(readJson(settings), (scope === 'user' ? `node "${tool}" hook` : 'node "$CLAUDE_PROJECT_DIR"/.claude/ctxkeep/ctxkeep.mjs hook') + (on ? ' --on' : ''));
   if (path.resolve(self) !== path.resolve(tool)) write(tool, fs.readFileSync(self, 'utf8'));
   write(settings, JSON.stringify(merged, null, 2) + '\n');
   if (scope === 'repo') {

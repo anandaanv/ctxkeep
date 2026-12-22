@@ -1,0 +1,8 @@
+[{"name":"Bash","input":{"command":"seq 1 4000","description":"long"}},
+{"name":"Bash","input":{"command":"seq 1 900 > big.txt","description":"file"}},
+{"name":"Read","input":{"file_path":"big.txt"}},
+{"name":"Read","input":{"file_path":"big.txt"}},
+{"name":"Edit","input":{"file_path":"big.txt","old_string":"\n450\n","new_string":"\nedited\n"}},
+{"name":"Read","input":{"file_path":"big.txt"}},
+{"name":"mcp__fix__text","input":{"lines":2000}},
+{"name":"Bash","input":{"command":"head -3 .ctxkeep/s/*/T1.txt; wc -c .ctxkeep/s/*/T1.txt","description":"archive"}}]

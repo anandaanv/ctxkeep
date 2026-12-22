@@ -73,6 +73,12 @@ function render(tool, r) {
   if (typeof r === "string") return { text: r };
   return null;
 }
+function replace(tool, r, text) {
+  if (tool === "Bash") return isObj(r) && !r.persistedOutputPath && !r.isImage ? { ...r, stdout: text, stderr: "" } : null;
+  if (tool === "Read") return isObj(r) && isObj(r.file) ? { ...r, file: { ...r.file, content: text } } : null;
+  if (Array.isArray(r)) return r.every((b) => isObj(b) && b.type === "text") ? [{ type: "text", text }] : null;
+  return text;
+}
 function parseHook(p) {
   const base = { harness: "claude-code", session: str(p.session_id), cwd: str(p.cwd) || process.cwd(), transcript: str(p.transcript_path) || void 0 };
   if (p.hook_event_name === "SessionStart") return { ...base, type: p.source === "compact" ? "compact" : "meta" };
@@ -85,6 +91,7 @@ function parseHook(p) {
   return {
     ...base,
     type: "output",
+    replace: failed ? void 0 : (t) => replace(tool, p.tool_response, t),
     output: {
       id: str(p.tool_use_id),
       agent: str(p.agent_id) || "main",
@@ -330,10 +337,10 @@ function mergeSettings(s, command) {
   }
   return { ...s, hooks };
 }
-function init(self, scope, root) {
+function init(self, scope, root, on = false) {
   const base = path4.join(scope === "user" ? os.homedir() : root, ".claude");
   const tool = path4.join(base, "ctxkeep", "ctxkeep.mjs"), settings = path4.join(base, "settings.json"), done = [tool, settings];
-  const merged = mergeSettings(readJson(settings), scope === "user" ? `node "${tool}" hook` : 'node "$CLAUDE_PROJECT_DIR"/.claude/ctxkeep/ctxkeep.mjs hook');
+  const merged = mergeSettings(readJson(settings), (scope === "user" ? `node "${tool}" hook` : 'node "$CLAUDE_PROJECT_DIR"/.claude/ctxkeep/ctxkeep.mjs hook') + (on ? " --on" : ""));
   if (path4.resolve(self) !== path4.resolve(tool)) write(tool, fs4.readFileSync(self, "utf8"));
   write(settings, JSON.stringify(merged, null, 2) + "\n");
   if (scope === "repo") {
@@ -348,20 +355,21 @@ function init(self, scope, root) {
 import { createHash } from "node:crypto";
 var estTokens = (chars) => Math.ceil(chars / 4);
 var sha = (s) => createHash("sha256").update(s).digest("hex");
+var SAMPLE = ".ctxkeep/s/00000000/T000.txt";
 function printsFiles(command) {
   const parts = command.split(/\s*(?:&&|\|\||[;|\n])\s*/).filter((p) => p && !/^(cd|echo|printf|true|#)\b|^#/.test(p));
   return parts.length > 0 && /[\w./-]/.test(parts[0].split(/\s+/).slice(1).join("")) && parts.every((p) => /^(cat|head|tail|nl|bat)\b|^sed\s+(-\w*n\w*)\b/.test(p)) && !/>\s*[^&\s]|<</.test(command.replace(/2>\s*(&1|\/dev\/null)/g, ""));
 }
-var notice = (label, hidden, total) => `[ctxkeep ${label}] ${hidden} of ${total} lines hidden. Full output: .ctxkeep/s/00000000/${label}.txt
+var notice = (label, file, hidden, total) => `[ctxkeep ${label}] ${hidden} of ${total} lines hidden. Full output: ${file}
 Search or read that file by line range if you need more. Do not rerun the command.`;
-function trimShell(text, c, label) {
+function trimShell(text, c, label, file) {
   const lines = text.split("\n");
   if (lines.length <= c.shellHead + c.shellTail) return null;
   const re = new RegExp(c.errorPatterns.join("|") || "(?!)", "i");
   const middle = lines.slice(c.shellHead, lines.length - c.shellTail);
   const errors = middle.filter((l) => re.test(l)).slice(0, c.shellErrors);
   const body = [...lines.slice(0, c.shellHead), ...errors, ...lines.slice(lines.length - c.shellTail)].join("\n");
-  return { body, notice: notice(label, middle.length - errors.length, lines.length) };
+  return { body, notice: notice(label, file, middle.length - errors.length, lines.length) };
 }
 function repeatOf(o, hash, history) {
   if (o.kind !== "read" || !o.key || !o.body) return false;
@@ -373,7 +381,7 @@ function repeatOf(o, hash, history) {
   }
   return false;
 }
-function decide(o, c, history, hash, label = "T000") {
+function decide(o, c, history, hash, label = "T000", file = SAMPLE) {
   const original = estTokens(o.text.length);
   const pass = (rule2) => ({ rule: rule2, original, sent: original, notice: 0 });
   if (!o.sized) return pass("pass-unsized");
@@ -383,9 +391,9 @@ function decide(o, c, history, hash, label = "T000") {
   let rule = "", body = "", note = "";
   if (o.kind === "read" && repeatOf(o, hash, history)) {
     rule = "repeat-read";
-    note = `[ctxkeep] Unchanged since ${label}; the same lines are above in this conversation.`;
+    note = "[ctxkeep] Unchanged since your last read; the same lines are above in this conversation.";
   } else if (o.kind === "shell" && original > c.shellLimit) {
-    const t = trimShell(o.text, c, label);
+    const t = trimShell(o.text, c, label, file);
     if (!t) return pass("pass-long-lines");
     rule = "shell";
     body = t.body;
@@ -393,12 +401,14 @@ function decide(o, c, history, hash, label = "T000") {
   } else if (o.kind === "mcp" && original > c.mcpLimit) {
     rule = "mcp";
     body = o.text.slice(0, c.mcpKeep * 4);
-    note = notice(label, 0, 0);
+    note = `[ctxkeep ${label}] Only the first ${body.length} of ${o.text.length} characters are shown. Full output: ${file}
+Search or read that file if you need more.`;
   } else return pass("pass");
   const n = estTokens(note.length), sent = estTokens(body.length) + n;
   if (original - sent < c.minSaving) return pass("pass-small-saving");
   if (!o.replaceable) return pass(`blocked-failed-${rule}`);
-  return { rule, original, sent, notice: n };
+  return { rule, original, sent, notice: n, text: body ? `${body}
+${note}` : note };
 }
 
 // src/core/store.ts
@@ -456,8 +466,10 @@ function readLog(dir) {
   });
 }
 var append = (dir, e) => fs5.appendFileSync(path5.join(dir, "log.jsonl"), "\n" + JSON.stringify(e) + "\n", { mode: 384 });
-function toEntry(ev, c, history, label, ms, t = (/* @__PURE__ */ new Date()).toISOString()) {
-  const o = ev.output, hash = sha(o.body ?? o.text), d = decide(o, c, history, hash);
+function toEntry(ev, c, history, label, ms, t = (/* @__PURE__ */ new Date()).toISOString(), trim) {
+  const o = ev.output, hash = sha(o.body ?? o.text), long = estTokens(o.text.length) > c.labelMin, name = long ? label() : null;
+  const done = trim?.(name ?? "T0", (file) => decide(o, c, history, hash, name ?? "T0", file)) ?? null;
+  const { text: _text, ...d } = done ?? decide(o, c, history, hash);
   return {
     v: 1,
     type: "output",
@@ -465,7 +477,7 @@ function toEntry(ev, c, history, label, ms, t = (/* @__PURE__ */ new Date()).toI
     session: ev.session,
     harness: ev.harness,
     agent: o.agent,
-    label: d.original > c.labelMin ? label() : null,
+    label: name,
     tool: o.tool,
     kind: o.kind,
     ...d,
@@ -478,10 +490,11 @@ function toEntry(ev, c, history, label, ms, t = (/* @__PURE__ */ new Date()).toI
     readsArchive: o.readsArchive,
     printsFiles: o.kind === "shell" && printsFiles(o.key ?? ""),
     id: o.id,
-    ms: Math.round(ms * 10) / 10
+    ms: Math.round(ms * 10) / 10,
+    ...done ? { on: true } : {}
   };
 }
-function record(ev, c) {
+function record(ev, c, on = false) {
   if (ev.type === "ignore") return;
   const store = storeDir(findRoot(ev.cwd)), dir = ensure(store, ev.session);
   if (ev.type !== "output") {
@@ -492,17 +505,29 @@ function record(ev, c) {
   const mine2 = ev.output.id && path5.join(dir, "claims", `id-${sha(ev.output.id).slice(0, 32)}`);
   if (mine2 && !claim(mine2)) return;
   try {
-    recordOutput(ev, c, dir);
+    return recordOutput(ev, c, dir, on);
   } catch (e) {
     if (mine2) fs5.rmSync(mine2, { force: true });
     throw e;
   }
 }
-function recordOutput(ev, c, dir) {
+function recordOutput(ev, c, dir, on) {
   const history = readLog(dir);
   if (ev.transcript && !history.some((e) => e.type !== "output" && e.transcript === ev.transcript))
     append(dir, { v: 1, type: "meta", t: (/* @__PURE__ */ new Date()).toISOString(), session: ev.session, harness: ev.harness, transcript: ev.transcript });
-  append(dir, toEntry(ev, c, history, () => nextLabel(dir), performance.now()));
+  let replacement;
+  const trim = !on || !ev.replace ? void 0 : (label, d) => {
+    const file = path5.join(dir, `${label}.txt`), x = d(file), r = x.text === void 0 ? null : ev.replace(x.text);
+    if (r === null || r === void 0) return null;
+    if (x.rule !== "repeat-read") {
+      fs5.writeFileSync(`${file}.tmp`, ev.output.text, { mode: 384 });
+      fs5.renameSync(`${file}.tmp`, file);
+    }
+    replacement = r;
+    return x;
+  };
+  append(dir, toEntry(ev, c, history, () => nextLabel(dir), performance.now(), void 0, trim));
+  return replacement;
 }
 function sessions(store) {
   try {
@@ -573,6 +598,7 @@ var empty = () => ({
   savedPriced: true,
   calls: 0,
   usage: { input: 0, write5m: 0, write1h: 0, read: 0, output: 0 },
+  replaced: 0,
   rerun: 0,
   shellTrims: 0,
   fileReadGross: 0,
@@ -628,12 +654,13 @@ function add(T, entries, t, prices, logged) {
     if (logged) T.ms.push(e.ms);
     const real = chars.get(e.id), trims = TRIMS.has(e.rule);
     if (real !== void 0) T.matched++;
-    const original = real !== void 0 ? estTokens(real) : e.original;
+    const original = real !== void 0 && !e.on ? estTokens(real) : e.original;
     if (real === void 0 && !e.sized) T.unsized++;
     T.original += original;
     if (e.spilled) T.harnessShortened += Math.max(0, e.full - original);
     if (e.rule.startsWith("blocked-failed")) T.blockedFailed += original;
     if (e.readsArchive) T.readBack++;
+    if (e.on) T.replaced++;
     if (e.key) {
       const k = `${e.agent}:${e.key}`, waiting = pending.get(k) ?? 0;
       if (e.kind === "shell" && waiting) {
@@ -681,6 +708,7 @@ function summarise(T) {
     sessionsWithTranscript: T.withTranscript,
     toolOutputs: T.outputs,
     wouldTrim: T.trimmed,
+    reallyTrimmed: T.replaced,
     unsizedOutputs: T.unsized,
     hookCoverage: T.ms.length && has ? { value: T.transcriptOutputs ? r2(T.matched / T.transcriptOutputs * 100, 1) : null, basis: "real" } : none("needs hook log and transcript"),
     toolOutputTokens: est(T.original, "characters / 4"),
@@ -699,7 +727,7 @@ function summarise(T) {
     actualUsage: { apiCalls: real(T.calls), input: real(T.usage.input), cacheWrite5m: real(T.usage.write5m), cacheWrite1h: real(T.usage.write1h), cacheRead: real(T.usage.read), output: real(T.usage.output) },
     actualCostUsd: { ...real(actual), note: T.unpriced.length ? `no price for ${T.unpriced.join(", ")}` : "real tokens x list price" },
     charsPerToken: { ...real(cpt), note: "tool-result characters / real prompt growth" },
-    refetchRate: none("nothing is hidden in observe mode"),
+    refetchRate: T.replaced ? est(r2((T.readBack + T.rerun) / T.replaced * 100, 1), "reads of saved outputs plus exact reruns, per trimmed output, %") : none("nothing is hidden in observe mode"),
     rerunRateProxy: est(T.shellTrims ? r2(T.rerun / T.shellTrims * 100, 1) : null, "would-trim shell outputs whose exact command ran again, %"),
     archiveReadBacks: { value: T.readBack, basis: "real", note: "reads of files where the harness itself saved long output" },
     keptLineUse: none("no kept lines before M3"),
@@ -712,7 +740,7 @@ function format(s) {
   const n = (x, pre = "", post = "") => `${x.value === null ? "n/a" : pre + x.value.toLocaleString("en-US", { maximumFractionDigits: 4 }) + post}  [${x.basis}]${x.note ? `  ${x.note}` : ""}`;
   const rows = [
     ["Sessions", `${s.sessions} (${s.sessionsWithTranscript} with a transcript)`],
-    ["Tool outputs", `${s.toolOutputs}, of which ${s.wouldTrim} would be trimmed${s.unsizedOutputs ? `, ${s.unsizedOutputs} of unknown size` : ""}`],
+    ["Tool outputs", `${s.toolOutputs}, of which ${s.wouldTrim} would be trimmed and ${s.reallyTrimmed} were${s.unsizedOutputs ? `, ${s.unsizedOutputs} of unknown size` : ""}`],
     ["Hook coverage", n(s.hookCoverage, "", "%")],
     ["Tool output tokens", n(s.toolOutputTokens)],
     ["Gross tokens removed", n(s.grossTokensRemoved)],
@@ -761,10 +789,11 @@ var USAGE = `usage: ctxkeep <command>
   hook                     read one hook payload on stdin and log it (observe mode; prints nothing)
   report [--all] [--json]  savings for the latest session, or for every logged session
   replay <file...> [--json]  the same report for existing transcripts, no hook needed
-  init [--user]            install into this repository, or for every repository of this user
+  init [--user] [--on]     install into this repository, or for every repository of this user;
+                           --on really trims (experimental, Claude Code only), otherwise it only measures
   purge                    delete .ctxkeep/s and errors.log
 options: --dir <path> project to use, --prices <file> price list to use`;
-function hook() {
+function hook(on) {
   process.exitCode = 0;
   if (process.env.CTXKEEP === "off") return;
   let cwd = "/";
@@ -785,7 +814,8 @@ function hook() {
       if (typeof p !== "object" || p === null) throw new Error("hook payload is not an object");
       if (typeof p.cwd === "string") cwd = p.cwd;
       const isCopilot = "sessionId" in p || "tool_result" in p;
-      record((isCopilot ? copilot_exports : claude_code_exports).parseHook(p), loadConfig(findRoot(cwd)));
+      const updatedToolOutput = record((isCopilot ? copilot_exports : claude_code_exports).parseHook(p), loadConfig(findRoot(cwd)), on && process.env.CTXKEEP !== "observe");
+      if (updatedToolOutput !== void 0) fs7.writeSync(1, JSON.stringify({ hookSpecificOutput: { hookEventName: "PostToolUse", updatedToolOutput } }));
     } catch (e) {
       logError(cwd, e);
     }
@@ -803,7 +833,7 @@ function main(argv) {
     return i >= 0 && !!argv.splice(i, 1);
   };
   const cmd = argv.shift();
-  if (cmd === "hook") return hook();
+  if (cmd === "hook") return hook(flag("--on"));
   const root = opt("--dir") ?? findRoot(process.cwd()), pf = opt("--prices"), prices = pf ? JSON.parse(fs7.readFileSync(pf, "utf8")) : prices_default;
   const json = flag("--json"), T = empty(), show = () => {
     const s = summarise(T);
@@ -824,7 +854,7 @@ function main(argv) {
       add(T, replay(t, fs7.existsSync(path6.join(root, "ctxkeep.json")) ? loadConfig(root) : DEFAULTS), t, prices, false);
     }
     show();
-  } else if (cmd === "init") console.log(init(fileURLToPath(import.meta.url), flag("--user") ? "user" : "repo", root).map((f) => `wrote ${f}`).join("\n"));
+  } else if (cmd === "init") console.log(init(fileURLToPath(import.meta.url), flag("--user") ? "user" : "repo", root, flag("--on")).map((f) => `wrote ${f}`).join("\n"));
   else if (cmd === "purge") for (const f of ["s", "errors.log"]) fs7.rmSync(path6.join(storeDir(root), f), { recursive: true, force: true });
   else {
     console.log(USAGE);

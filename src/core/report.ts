@@ -35,12 +35,12 @@ export interface Totals {
   original: number; gross: Record<string, number>; notices: number; labels: number; harnessShortened: number; blockedFailed: number;
   savedUsd: number; actualUsd: number; unpriced: string[]; savedPriced: boolean;
   calls: number; usage: { input: number; write5m: number; write1h: number; read: number; output: number };
-  rerun: number; shellTrims: number; fileReadGross: number; fileReadUsd: number; readBack: number; calChars: number; calTokens: number; ms: number[];
+  replaced: number; rerun: number; shellTrims: number; fileReadGross: number; fileReadUsd: number; readBack: number; calChars: number; calTokens: number; ms: number[];
 }
 export const empty = (): Totals => ({
   sessions: 0, withTranscript: 0, outputs: 0, trimmed: 0, unsized: 0, transcriptOutputs: 0, matched: 0, original: 0, gross: {}, notices: 0, labels: 0,
   harnessShortened: 0, blockedFailed: 0, savedUsd: 0, actualUsd: 0, unpriced: [], savedPriced: true, calls: 0,
-  usage: { input: 0, write5m: 0, write1h: 0, read: 0, output: 0 }, rerun: 0, shellTrims: 0, fileReadGross: 0, fileReadUsd: 0, readBack: 0, calChars: 0, calTokens: 0, ms: [],
+  usage: { input: 0, write5m: 0, write1h: 0, read: 0, output: 0 }, replaced: 0, rerun: 0, shellTrims: 0, fileReadGross: 0, fileReadUsd: 0, readBack: 0, calChars: 0, calTokens: 0, ms: [],
 });
 const TRIMS = new Set(['repeat-read', 'shell', 'mcp']);
 
@@ -80,12 +80,14 @@ export function add(T: Totals, entries: Entry[], t: Transcript | null, prices: P
     if (logged) T.ms.push(e.ms);
     const real = chars.get(e.id), trims = TRIMS.has(e.rule);
     if (real !== undefined) T.matched++;
-    const original = real !== undefined ? estTokens(real) : e.original;
+    // A replaced output is in the transcript at its trimmed size, so its original size comes from the log.
+    const original = real !== undefined && !e.on ? estTokens(real) : e.original;
     if (real === undefined && !e.sized) T.unsized++;
     T.original += original;
     if (e.spilled) T.harnessShortened += Math.max(0, e.full - original);
     if (e.rule.startsWith('blocked-failed')) T.blockedFailed += original;
     if (e.readsArchive) T.readBack++;
+    if (e.on) T.replaced++;
     if (e.key) {
       const k = `${e.agent}:${e.key}`, waiting = pending.get(k) ?? 0;
       if (e.kind === 'shell' && waiting) { T.rerun++; pending.set(k, waiting - 1); }
@@ -121,7 +123,7 @@ export function summarise(T: Totals) {
   const none = (note: string): Num => ({ value: null, basis: 'not measurable', note });
   return {
     sessions: T.sessions, sessionsWithTranscript: T.withTranscript,
-    toolOutputs: T.outputs, wouldTrim: T.trimmed, unsizedOutputs: T.unsized,
+    toolOutputs: T.outputs, wouldTrim: T.trimmed, reallyTrimmed: T.replaced, unsizedOutputs: T.unsized,
     hookCoverage: T.ms.length && has ? { value: T.transcriptOutputs ? r2((T.matched / T.transcriptOutputs) * 100, 1) : null, basis: 'real' as Basis } : none('needs hook log and transcript'),
     toolOutputTokens: est(T.original, 'characters / 4'),
     grossTokensRemoved: est(gross), grossByRule: Object.fromEntries(Object.entries(T.gross).map(([k, v]) => [k, est(v)])),
@@ -136,7 +138,7 @@ export function summarise(T: Totals) {
     actualUsage: { apiCalls: real(T.calls), input: real(T.usage.input), cacheWrite5m: real(T.usage.write5m), cacheWrite1h: real(T.usage.write1h), cacheRead: real(T.usage.read), output: real(T.usage.output) },
     actualCostUsd: { ...real(actual), note: T.unpriced.length ? `no price for ${T.unpriced.join(', ')}` : 'real tokens x list price' },
     charsPerToken: { ...real(cpt), note: 'tool-result characters / real prompt growth' },
-    refetchRate: none('nothing is hidden in observe mode'),
+    refetchRate: T.replaced ? est(r2(((T.readBack + T.rerun) / T.replaced) * 100, 1), 'reads of saved outputs plus exact reruns, per trimmed output, %') : none('nothing is hidden in observe mode'),
     rerunRateProxy: est(T.shellTrims ? r2((T.rerun / T.shellTrims) * 100, 1) : null, 'would-trim shell outputs whose exact command ran again, %'),
     archiveReadBacks: { value: T.readBack, basis: 'real' as Basis, note: "reads of files where the harness itself saved long output" },
     keptLineUse: none('no kept lines before M3'),
@@ -151,7 +153,7 @@ export function format(s: ReturnType<typeof summarise>): string {
     `${x.value === null ? 'n/a' : pre + x.value.toLocaleString('en-US', { maximumFractionDigits: 4 }) + post}  [${x.basis}]${x.note ? `  ${x.note}` : ''}`;
   const rows: [string, string][] = [
     ['Sessions', `${s.sessions} (${s.sessionsWithTranscript} with a transcript)`],
-    ['Tool outputs', `${s.toolOutputs}, of which ${s.wouldTrim} would be trimmed${s.unsizedOutputs ? `, ${s.unsizedOutputs} of unknown size` : ''}`],
+    ['Tool outputs', `${s.toolOutputs}, of which ${s.wouldTrim} would be trimmed and ${s.reallyTrimmed} were${s.unsizedOutputs ? `, ${s.unsizedOutputs} of unknown size` : ''}`],
     ['Hook coverage', n(s.hookCoverage, '', '%')], ['Tool output tokens', n(s.toolOutputTokens)],
     ['Gross tokens removed', n(s.grossTokensRemoved)], ...Object.entries(s.grossByRule).map(([k, v]): [string, string] => [`  by ${k}`, n(v)]),
     ['  of it, files via shell', n(s.fileReadsThroughShell.grossTokens)], ['Overhead', n(s.overheadTokens)], ['Net tokens saved', n(s.netTokensSaved)], ['Net cost saved', n(s.netCostSavedUsd, '$')],

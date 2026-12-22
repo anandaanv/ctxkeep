@@ -2,7 +2,9 @@
 
 ctxkeep measures how many tokens tool outputs add to a Claude Code or GitHub Copilot CLI session, and how many a set of trim rules would remove.
 
-This is milestone M0: **observe mode only**. The hook logs the original size of each tool output and the size it would have sent. It changes nothing, prints nothing and always exits 0.
+By default it only **observes**: the hook logs the original size of each tool output and the size it would have sent. It changes nothing, prints nothing and always exits 0.
+
+`init --on` installs an **experimental** mode for Claude Code that really trims, built to compare sessions with and without it. It saves each full output in `.ctxkeep/` before the model is sent less. Any error leaves the original output unchanged.
 
 - [Findings](docs/findings.md): what each harness really does, tested, and where the spec was wrong
 - [First savings report](docs/savings-report.md)
@@ -22,7 +24,7 @@ node dist/ctxkeep.mjs purge         # delete the logs
 
 Installing both ways is safe: each tool call is logged once. `CTXKEEP=off` disables the hook, and `CTXKEEP_DIR` moves the log.
 
-The log is in `.ctxkeep/`, which hides itself from git. It holds token counts, tool names and hashes. It never holds outputs, commands or paths. Logs older than 7 days are deleted when a session starts.
+The log is in `.ctxkeep/`, which hides itself from git. In observe mode it holds token counts, tool names and hashes, never outputs, commands or paths. With `--on`, the folder also holds the full text of trimmed outputs, including any secrets in them. Logs older than 7 days are deleted when a session starts.
 
 Limits, error patterns and excluded tools can be set in `ctxkeep.json`; the names and defaults are in `src/core/config.ts`. Prices are in `prices.json`. A model that is not listed gets token counts but no costs.
 

@@ -26,7 +26,7 @@ export interface ToolOutput {
 }
 
 export type HookEvent =
-  | { type: 'output'; harness: Harness; session: string; cwd: string; transcript?: string; output: ToolOutput }
+  | { type: 'output'; harness: Harness; session: string; cwd: string; transcript?: string; output: ToolOutput; /** Puts new text in the tool's own output shape; null if that would lose something. */ replace?: (text: string) => unknown }
   | { type: 'compact' | 'meta'; harness: Harness; session: string; cwd: string; transcript?: string }
   | { type: 'ignore' };
 
@@ -59,6 +59,8 @@ export interface LogEntry {
   printsFiles: boolean;
   id: string;
   ms: number;
+  /** Set when the output really was replaced, rather than only measured. */
+  on?: true;
 }
 export interface MarkEntry { v: 1; type: 'compact' | 'meta'; t: string; session: string; harness: Harness; transcript?: string }
 export type Entry = LogEntry | MarkEntry;

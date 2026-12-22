@@ -109,3 +109,36 @@ test('the log holds no output, command or path, and git ignores the folder', () 
   assert.equal(fs.readFileSync(path.join(dir, '.gitignore'), 'utf8'), '*\n');
   assert.equal(fs.statSync(path.join(dir, 's/s1')).mode & 0o777, 0o700);
 });
+
+const on = (body: string, dir: string, extra = {}) => { const r = run(['hook', '--on'], body, { CTXKEEP_DIR: dir, ...extra }); assert.equal(r.status, 0); return r.stdout ? JSON.parse(r.stdout).hookSpecificOutput.updatedToolOutput : null; };
+const lines = Array.from({ length: 1000 }, (_, i) => (i === 500 ? 'E  error: boom' : `line ${i} ${'x'.repeat(12)}`)).join('\n');
+
+test('--on trims a shell output, keeps its shape and archives it byte for byte', () => {
+  const dir = tmp(), r = on(bash('a', lines, { tool_response: { stdout: lines, stderr: '', interrupted: false, isImage: false } }), dir), file = path.join(dir, 's/s1/T1.txt');
+  assert.equal(fs.readFileSync(file, 'utf8'), lines);
+  assert.deepEqual(Object.keys(r), ['stdout', 'stderr', 'interrupted', 'isImage']);
+  for (const want of ['line 0 ', 'line 39 ', 'error: boom', 'line 999 ', `[ctxkeep T1] 879 of 1000 lines hidden. Full output: ${file}`]) assert.ok(r.stdout.includes(want), want);
+  assert.ok(!r.stdout.includes('line 41 '));
+  assert.equal(on(bash('b', lines, { tool_input: { command: `cat ${file.replace(dir, '/r/.ctxkeep')}` } }), dir), null, 'reading the archive passes');
+  assert.equal(on(bash('c', 'short'), dir), null);
+  assert.deepEqual(log(dir, 's1').filter((e) => e.type === 'output').map((e) => !!e.on), [true, false, false]);
+});
+
+test('--on points at an identical read, and trims MCP text but not images', () => {
+  const dir = tmp(), text = 'const a = 1; // some code\n'.repeat(100), mcp = (id: string, tool_response: unknown) => bash(id, '', { tool_name: 'mcp__x__y', tool_response });
+  assert.equal(on(read('1', text), dir), null);
+  assert.match(on(read('2', text), dir).file.content, /Unchanged since your last read/);
+  const big = 'word '.repeat(6000);
+  assert.ok(on(mcp('3', [{ type: 'text', text: big }]), dir)[0].text.length < 4400);
+  assert.equal(typeof on(mcp('4', big), dir), 'string');
+  assert.equal(on(mcp('5', [{ type: 'text', text: big }, { type: 'image', data: '' }]), dir), null);
+});
+
+test('--on sends the original when it cannot archive, when failed, spilled or observing', () => {
+  const dir = tmp();
+  fs.mkdirSync(path.join(dir, 's/s1/T1.txt.tmp'), { recursive: true });
+  assert.equal(on(bash('a', lines), dir), null, 'archive fails');
+  assert.equal(on(bash('b', '', { hook_event_name: 'PostToolUseFailure', error: lines }), dir), null, 'failed');
+  assert.equal(on(bash('c', '', { tool_response: { stdout: lines, stderr: '', persistedOutputPath: '/p', persistedOutputSize: 9e5 } }), dir), null, 'spilled');
+  assert.equal(on(bash('d', lines), dir, { CTXKEEP: 'observe' }), null, 'observing');
+});

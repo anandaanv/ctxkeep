@@ -46,6 +46,14 @@ function render(tool: string, r: unknown): { text: string; body?: string; spille
   return null; // Edit, Write, Agent and others: the hook value is not what the model is sent.
 }
 
+/** The same value with its text replaced, in the shape Claude Code accepts. Null when text is not all it holds. */
+function replace(tool: string, r: any, text: string): unknown {
+  if (tool === 'Bash') return isObj(r) && !r.persistedOutputPath && !r.isImage ? { ...r, stdout: text, stderr: '' } : null;
+  if (tool === 'Read') return isObj(r) && isObj(r.file) ? { ...r, file: { ...r.file, content: text } } : null;
+  if (Array.isArray(r)) return r.every((b) => isObj(b) && b.type === 'text') ? [{ type: 'text', text }] : null;
+  return text;
+}
+
 export function parseHook(p: Obj): HookEvent {
   const base = { harness: 'claude-code' as const, session: str(p.session_id), cwd: str(p.cwd) || process.cwd(), transcript: str(p.transcript_path) || undefined };
   if (p.hook_event_name === 'SessionStart') return { ...base, type: p.source === 'compact' ? 'compact' : 'meta' };
@@ -56,7 +64,7 @@ export function parseHook(p: Obj): HookEvent {
   const r = failed ? { text: str(p.error) } : render(tool, p.tool_response);
   const text = r?.text ?? '';
   return {
-    ...base, type: 'output',
+    ...base, type: 'output', replace: failed ? undefined : (t: string) => replace(tool, p.tool_response, t),
     output: {
       id: str(p.tool_use_id), agent: str(p.agent_id) || 'main', tool, kind: kindOf(tool), text, body: r?.body, sized: r !== null,
       key: keyOf(tool, p.tool_input), failed, replaceable: !failed, spilled: r?.spilled ?? false, fullChars: r?.full ?? text.length,

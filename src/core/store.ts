@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Config } from './config.ts';
-import { decide, estTokens, printsFiles, sha } from './rules.ts';
+import { decide, estTokens, printsFiles, sha, type Decision } from './rules.ts';
 import type { Entry, HookEvent, LogEntry } from './types.ts';
 
 const WEEK = 7 * 24 * 3600 * 1000;
@@ -51,17 +51,20 @@ export function readLog(dir: string): Entry[] {
 const append = (dir: string, e: Entry) => fs.appendFileSync(path.join(dir, 'log.jsonl'), '\n' + JSON.stringify(e) + '\n', { mode: 0o600 });
 
 /** Builds the log line for one output. Holds hashes, never the output, command or path. */
-export function toEntry(ev: Extract<HookEvent, { type: 'output' }>, c: Config, history: Entry[], label: () => string, ms: number, t = new Date().toISOString()): LogEntry {
-  const o = ev.output, hash = sha(o.body ?? o.text), d = decide(o, c, history, hash);
+export function toEntry(ev: Extract<HookEvent, { type: 'output' }>, c: Config, history: Entry[], label: () => string, ms: number, t = new Date().toISOString(), trim?: (label: string, d: (file: string) => Decision) => Decision | null): LogEntry {
+  const o = ev.output, hash = sha(o.body ?? o.text), long = estTokens(o.text.length) > c.labelMin, name = long ? label() : null;
+  const done = trim?.(name ?? 'T0', (file) => decide(o, c, history, hash, name ?? 'T0', file)) ?? null;
+  const { text: _text, ...d } = done ?? decide(o, c, history, hash);
   return {
     v: 1, type: 'output', t, session: ev.session, harness: ev.harness, agent: o.agent,
-    label: d.original > c.labelMin ? label() : null,
+    label: name,
     tool: o.tool, kind: o.kind, ...d, full: estTokens(o.fullChars), sized: o.sized, hash, key: o.key ? sha(o.key) : null,
-    failed: o.failed, spilled: o.spilled, readsArchive: o.readsArchive, printsFiles: o.kind === 'shell' && printsFiles(o.key ?? ''), id: o.id, ms: Math.round(ms * 10) / 10,
+    failed: o.failed, spilled: o.spilled, readsArchive: o.readsArchive, printsFiles: o.kind === 'shell' && printsFiles(o.key ?? ''), id: o.id, ms: Math.round(ms * 10) / 10, ...(done ? { on: true as const } : {}),
   };
 }
 
-export function record(ev: HookEvent, c: Config): void {
+/** Logs one event. With `on`, returns the replacement for an output that a rule trims. */
+export function record(ev: HookEvent, c: Config, on = false): unknown {
   if (ev.type === 'ignore') return;
   const store = storeDir(findRoot(ev.cwd)), dir = ensure(store, ev.session);
   if (ev.type !== 'output') {
@@ -72,14 +75,24 @@ export function record(ev: HookEvent, c: Config): void {
   // Two install routes, or Copilot loading both hook files, fire twice for one call. The first claims it.
   const mine = ev.output.id && path.join(dir, 'claims', `id-${sha(ev.output.id).slice(0, 32)}`);
   if (mine && !claim(mine)) return;
-  try { recordOutput(ev, c, dir); } catch (e) { if (mine) fs.rmSync(mine, { force: true }); throw e; }
+  try { return recordOutput(ev, c, dir, on); } catch (e) { if (mine) fs.rmSync(mine, { force: true }); throw e; }
 }
 
-function recordOutput(ev: Extract<HookEvent, { type: 'output' }>, c: Config, dir: string): void {
+function recordOutput(ev: Extract<HookEvent, { type: 'output' }>, c: Config, dir: string, on: boolean): unknown {
   const history = readLog(dir);
   if (ev.transcript && !history.some((e) => e.type !== 'output' && e.transcript === ev.transcript))
     append(dir, { v: 1, type: 'meta', t: new Date().toISOString(), session: ev.session, harness: ev.harness, transcript: ev.transcript });
-  append(dir, toEntry(ev, c, history, () => nextLabel(dir), performance.now()));
+  let replacement: unknown;
+  const trim = !on || !ev.replace ? undefined : (label: string, d: (file: string) => Decision): Decision | null => {
+    const file = path.join(dir, `${label}.txt`), x = d(file), r = x.text === undefined ? null : ev.replace!(x.text);
+    if (r === null || r === undefined) return null;
+    // The full output must be on disk before the model is sent less.
+    if (x.rule !== 'repeat-read') { fs.writeFileSync(`${file}.tmp`, ev.output.text, { mode: 0o600 }); fs.renameSync(`${file}.tmp`, file); }
+    replacement = r;
+    return x;
+  };
+  append(dir, toEntry(ev, c, history, () => nextLabel(dir), performance.now(), undefined, trim));
+  return replacement;
 }
 
 export function sessions(store: string): string[] {

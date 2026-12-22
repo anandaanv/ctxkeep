@@ -1,0 +1,97 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import type { Config } from './config.ts';
+import { decide, estTokens, sha } from './rules.ts';
+import type { Entry, HookEvent, LogEntry } from './types.ts';
+
+const WEEK = 7 * 24 * 3600 * 1000;
+
+export function findRoot(cwd: string): string {
+  if (process.env.CLAUDE_PROJECT_DIR) return process.env.CLAUDE_PROJECT_DIR;
+  for (let d = path.resolve(cwd); ; d = path.dirname(d)) {
+    if (fs.existsSync(path.join(d, '.git'))) return d;
+    if (d === path.dirname(d)) return path.resolve(cwd);
+  }
+}
+export const storeDir = (root: string): string => process.env.CTXKEEP_DIR ?? path.join(root, '.ctxkeep');
+const safe = (s: string) => s.replace(/[^\w.-]/g, '_').replace(/^\.+/, '_').slice(0, 100) || 'unknown';
+
+function ensure(store: string, session: string): string {
+  if (!fs.existsSync(path.join(store, '.gitignore'))) {
+    fs.mkdirSync(store, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(path.join(store, '.gitignore'), '*\n');
+  }
+  const dir = path.join(store, 's', safe(session));
+  fs.mkdirSync(path.join(dir, 'claims'), { recursive: true, mode: 0o700 });
+  return dir;
+}
+
+/** Atomically creates a file; false if another process got there first. */
+function claim(file: string): boolean {
+  try { fs.closeSync(fs.openSync(file, 'wx', 0o600)); return true; } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'EEXIST') return false;
+    throw e;
+  }
+}
+function nextLabel(dir: string): string {
+  const claims = path.join(dir, 'claims');
+  for (let n = fs.readdirSync(claims).filter((f) => /^T\d+$/.test(f)).length + 1; ; n++) if (claim(path.join(claims, `T${n}`))) return `T${n}`;
+}
+export function readLog(dir: string): Entry[] {
+  let raw = '';
+  try { raw = fs.readFileSync(path.join(dir, 'log.jsonl'), 'utf8'); } catch { return []; }
+  return raw.split('\n').flatMap((l) => { try { return l ? [JSON.parse(l) as Entry] : []; } catch { return []; } });
+}
+const append = (dir: string, e: Entry) => fs.appendFileSync(path.join(dir, 'log.jsonl'), JSON.stringify(e) + '\n', { mode: 0o600 });
+
+/** Builds the log line for one output. Holds hashes, never the output, command or path. */
+export function toEntry(ev: Extract<HookEvent, { type: 'output' }>, c: Config, history: Entry[], label: () => string, ms: number, t = new Date().toISOString()): LogEntry {
+  const o = ev.output, hash = sha(o.body ?? o.text), d = decide(o, c, history, hash);
+  return {
+    v: 1, type: 'output', t, session: ev.session, harness: ev.harness, agent: o.agent,
+    label: d.original > c.labelMin ? label() : null,
+    tool: o.tool, kind: o.kind, ...d, full: estTokens(o.fullChars), sized: o.sized, hash, key: o.key ? sha(o.key) : null,
+    failed: o.failed, spilled: o.spilled, readsArchive: o.readsArchive, id: o.id, ms: Math.round(ms * 10) / 10,
+  };
+}
+
+export function record(ev: HookEvent, c: Config): void {
+  if (ev.type === 'ignore') return;
+  const store = storeDir(findRoot(ev.cwd)), dir = ensure(store, ev.session);
+  if (ev.type !== 'output') {
+    append(dir, { v: 1, type: ev.type, t: new Date().toISOString(), session: ev.session, harness: ev.harness, transcript: ev.transcript });
+    if (ev.type === 'meta') prune(store, dir);
+    return;
+  }
+  // Two install routes, or Copilot loading both hook files, fire twice for one call. The first claims it.
+  if (!claim(path.join(dir, 'claims', `id-${sha(ev.output.id).slice(0, 32)}`))) return;
+  const history = readLog(dir);
+  if (ev.transcript && !history.some((e) => e.type !== 'output' && e.transcript === ev.transcript))
+    append(dir, { v: 1, type: 'meta', t: new Date().toISOString(), session: ev.session, harness: ev.harness, transcript: ev.transcript });
+  append(dir, toEntry(ev, c, history, () => nextLabel(dir), performance.now()));
+}
+
+export function sessions(store: string): string[] {
+  try {
+    return fs.readdirSync(path.join(store, 's')).map((d) => path.join(store, 's', d))
+      .filter((d) => fs.existsSync(path.join(d, 'log.jsonl')))
+      .sort((a, b) => fs.statSync(path.join(a, 'log.jsonl')).mtimeMs - fs.statSync(path.join(b, 'log.jsonl')).mtimeMs);
+  } catch { return []; }
+}
+function prune(store: string, current: string) {
+  for (const d of sessions(store)) if (d !== current && Date.now() - fs.statSync(path.join(d, 'log.jsonl')).mtimeMs > WEEK) fs.rmSync(d, { recursive: true, force: true });
+}
+
+/** Errors go to .ctxkeep/errors.log, or to the temp folder if that cannot be written. Never throws. */
+export function logError(cwd: string, e: unknown): void {
+  const line = `${new Date().toISOString()} ${String((e as Error)?.stack ?? e).slice(0, 2000)}\n`;
+  for (const dir of [() => storeDir(findRoot(cwd)), () => os.tmpdir()]) {
+    try {
+      const d = dir();
+      if (d !== os.tmpdir()) { fs.mkdirSync(d, { recursive: true, mode: 0o700 }); if (!fs.existsSync(path.join(d, '.gitignore'))) fs.writeFileSync(path.join(d, '.gitignore'), '*\n'); }
+      fs.appendFileSync(path.join(d, d === os.tmpdir() ? 'ctxkeep-errors.log' : 'errors.log'), line, { mode: 0o600 });
+      return;
+    } catch { /* try the next place */ }
+  }
+}

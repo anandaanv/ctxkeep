@@ -1,0 +1,8 @@
+{
+ "sessionId": "00000000-0000-4000-8000-000000000000",
+ "timestamp": 1797960732152,
+ "cwd": "/work/proj",
+ "transcriptPath": "/home/dev/.copilot/session-state/00000000-0000-4000-8000-000000000000/events.jsonl",
+ "stopReason": "end_turn",
+ "stop_hook_active": false
+}

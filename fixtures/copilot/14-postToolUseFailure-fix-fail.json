@@ -1,0 +1,9 @@
+{
+ "sessionId": "00000000-0000-4000-8000-000000000000",
+ "timestamp": 1797960732049,
+ "cwd": "/work/proj",
+ "toolCallId": "toolu_mock_14_0",
+ "toolName": "fix-fail",
+ "toolArgs": {},
+ "error": "MCP server 'fix': mcp failure text"
+}

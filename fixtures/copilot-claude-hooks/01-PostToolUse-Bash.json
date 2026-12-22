@@ -1,0 +1,16 @@
+{
+ "hook_event_name": "PostToolUse",
+ "session_id": "00000000-0000-4000-8000-000000000000",
+ "timestamp": "2026-12-22T17:32:34.954Z",
+ "cwd": "/work/proj",
+ "tool_use_id": "toolu_mock_2_0",
+ "tool_name": "Bash",
+ "tool_input": {
+  "command": "echo out; echo err >&2; exit 3",
+  "description": "fail"
+ },
+ "tool_result": {
+  "result_type": "success",
+  "text_result_for_llm": "err\nout\n<shellId: 1 completed with exit code 3>"
+ }
+}

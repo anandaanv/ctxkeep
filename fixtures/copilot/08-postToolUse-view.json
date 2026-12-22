@@ -1,0 +1,18 @@
+{
+ "sessionId": "00000000-0000-4000-8000-000000000000",
+ "timestamp": 1797960731739,
+ "cwd": "/work/proj",
+ "toolCallId": "toolu_mock_8_0",
+ "toolName": "view",
+ "toolArgs": {
+  "path": "/work/proj/small.txt",
+  "view_range": [
+   5,
+   7
+  ]
+ },
+ "toolResult": {
+  "resultType": "success",
+  "textResultForLlm": "file line 5\nfile line 6\nfile line 7"
+ }
+}

@@ -1,0 +1,31 @@
+{
+ "session_id": "00000000-0000-4000-8000-000000000000",
+ "transcript_path": "/home/dev/.claude/projects/-work-proj/00000000-0000-4000-8000-000000000000.jsonl",
+ "cwd": "/work/proj",
+ "prompt_id": "00000000-0000-4000-8000-000000000000",
+ "permission_mode": "default",
+ "effort": {
+  "level": "medium"
+ },
+ "model": "claude-opus-5-6",
+ "context_window": {
+  "context_window_size": 1000000
+ },
+ "hook_event_name": "PostToolUse",
+ "tool_name": "mcp__fix__text",
+ "tool_input": {
+  "lines": 3
+ },
+ "tool_response": [
+  {
+   "type": "text",
+   "text": "mcp line 1\nmcp line 2\nmcp line 3"
+  }
+ ],
+ "tool_use_id": "toolu_mock_9_0",
+ "duration_ms": 3,
+ "mcp_server": {
+  "name": "fix",
+  "source": "dynamic"
+ }
+}

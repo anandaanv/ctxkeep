@@ -1,0 +1,14 @@
+{
+ "sessionId": "00000000-0000-4000-8000-000000000000",
+ "timestamp": 1797960731949,
+ "cwd": "/work/proj",
+ "toolCallId": "toolu_mock_12_0",
+ "toolName": "fix-text",
+ "toolArgs": {
+  "lines": 3500
+ },
+ "toolResult": {
+  "resultType": "success",
+  "textResultForLlm": "Output too large to read at once (46.8 KB). Saved to: /tmp/copilot-tmp/1797960731939-copilot-tool-output-ce15f7266c99469f8e5ad51d956b2831.txt\nConsider using tools like grep (for searching), head/tail (for viewing start/end), view with view_range (for specific sections), or jq (for JSON) to examine portions of the output.\n\nPreview (first 500 chars):\nmcp line 1\nmcp line 2\nmcp line 3\nmcp line 4\nmcp line 5\nmcp line 6\nmcp line 7\nmcp line 8\nmcp line 9\nmcp line 10\nmcp line 11\nmcp line 12\nmcp line 13\nmcp line 14\nmcp line 15\nmcp line 16\nmcp line 17\nmcp line 18\nmcp line 19\nmcp line 20\nmcp line 21\nmcp line 22\nmcp line 23\nmcp line 24\nmcp line 25\nmcp line 26\nmcp line 27\nmcp line 28\nmcp line 29\nmcp line 30\nmcp line 31\nmcp line 32\nmcp line 33\nmcp line 34\nmcp line 35\nmcp line 36\nmcp line 37\nmcp line 38\nmcp line 39\nmcp line 40\nmcp line 41\nmcp line 42\nmcp l"
+ }
+}

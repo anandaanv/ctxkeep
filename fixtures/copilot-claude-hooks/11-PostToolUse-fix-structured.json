@@ -1,0 +1,15 @@
+{
+ "hook_event_name": "PostToolUse",
+ "session_id": "00000000-0000-4000-8000-000000000000",
+ "timestamp": "2026-12-22T17:32:35.561Z",
+ "cwd": "/work/proj",
+ "tool_use_id": "toolu_mock_13_0",
+ "tool_name": "fix-structured",
+ "tool_input": {
+  "lines": 3
+ },
+ "tool_result": {
+  "result_type": "success",
+  "text_result_for_llm": "mcp line 1\nmcp line 2\nmcp line 3\n\n{\"rows\":[1,2,3],\"text\":\"mcp line 1\\nmcp line 2\\nmcp line 3\"}"
+ }
+}

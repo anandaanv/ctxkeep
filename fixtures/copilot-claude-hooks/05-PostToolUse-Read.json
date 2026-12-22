@@ -1,0 +1,15 @@
+{
+ "hook_event_name": "PostToolUse",
+ "session_id": "00000000-0000-4000-8000-000000000000",
+ "timestamp": "2026-12-22T17:32:35.224Z",
+ "cwd": "/work/proj",
+ "tool_use_id": "toolu_mock_6_0",
+ "tool_name": "Read",
+ "tool_input": {
+  "path": "/work/proj/small.txt"
+ },
+ "tool_result": {
+  "result_type": "success",
+  "text_result_for_llm": "file line 1\nfile line 2\nfile line 3\nfile line 4\nfile line 5\nfile line 6\nfile line 7\nfile line 8\nfile line 9\nfile line 10\nfile line 11\nfile line 12\nfile line 13\nfile line 14\nfile line 15\nfile line 16\nfile line 17\nfile line 18\nfile line 19\nfile line 20\nfile line 21\nfile line 22\nfile line 23\nfile line 24\nfile line 25\nfile line 26\nfile line 27\nfile line 28\nfile line 29\nfile line 30\n"
+ }
+}

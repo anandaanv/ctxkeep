@@ -1,0 +1,16 @@
+{
+ "hook_event_name": "PostToolUse",
+ "session_id": "00000000-0000-4000-8000-000000000000",
+ "timestamp": "2026-12-22T17:32:35.639Z",
+ "cwd": "/work/proj",
+ "tool_use_id": "toolu_mock_15_0",
+ "tool_name": "Grep",
+ "tool_input": {
+  "pattern": "line 1",
+  "paths": "/work/proj"
+ },
+ "tool_result": {
+  "result_type": "success",
+  "text_result_for_llm": "/work/proj/small.txt"
+ }
+}

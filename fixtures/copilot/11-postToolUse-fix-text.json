@@ -1,0 +1,14 @@
+{
+ "sessionId": "00000000-0000-4000-8000-000000000000",
+ "timestamp": 1797960731887,
+ "cwd": "/work/proj",
+ "toolCallId": "toolu_mock_11_0",
+ "toolName": "fix-text",
+ "toolArgs": {
+  "lines": 3
+ },
+ "toolResult": {
+  "resultType": "success",
+  "textResultForLlm": "mcp line 1\nmcp line 2\nmcp line 3"
+ }
+}

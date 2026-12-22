@@ -1,0 +1,11 @@
+{
+ "sessionId": "00000000-0000-4000-8000-000000000000",
+ "timestamp": 1797960731839,
+ "cwd": "/work/proj",
+ "toolCallId": "toolu_mock_10_0",
+ "toolName": "view",
+ "toolArgs": {
+  "path": "/work/proj/missing.txt"
+ },
+ "error": "Path does not exist"
+}

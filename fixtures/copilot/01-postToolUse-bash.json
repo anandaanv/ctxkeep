@@ -1,0 +1,15 @@
+{
+ "sessionId": "00000000-0000-4000-8000-000000000000",
+ "timestamp": 1797960731335,
+ "cwd": "/work/proj",
+ "toolCallId": "toolu_mock_1_0",
+ "toolName": "bash",
+ "toolArgs": {
+  "command": "echo out; echo err >&2",
+  "description": "ok"
+ },
+ "toolResult": {
+  "resultType": "success",
+  "textResultForLlm": "out\nerr\n<shellId: 0 completed with exit code 0>"
+ }
+}

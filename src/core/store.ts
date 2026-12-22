@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Config } from './config.ts';
-import { decide, estTokens, printsFiles, sha, type Decision } from './rules.ts';
+import { decide, estTokens, sha, type Decision } from './rules.ts';
 import type { Entry, HookEvent, LogEntry } from './types.ts';
 
 const WEEK = 7 * 24 * 3600 * 1000;
@@ -59,7 +59,7 @@ export function toEntry(ev: Extract<HookEvent, { type: 'output' }>, c: Config, h
     v: 1, type: 'output', t, session: ev.session, harness: ev.harness, agent: o.agent,
     label: name,
     tool: o.tool, kind: o.kind, ...d, full: estTokens(o.fullChars), sized: o.sized, hash, key: o.key ? sha(o.key) : null,
-    failed: o.failed, spilled: o.spilled, readsArchive: o.readsArchive, printsFiles: o.kind === 'shell' && printsFiles(o.key ?? ''), id: o.id, ms: Math.round(ms * 10) / 10, ...(done ? { on: true as const } : {}),
+    failed: o.failed, spilled: o.spilled, readsArchive: o.readsArchive, id: o.id, ms: Math.round(ms * 10) / 10, ...(done ? { on: true as const } : {}),
   };
 }
 

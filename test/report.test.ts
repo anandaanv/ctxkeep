@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { parseHook } from '../src/adapters/copilot.ts';
+import { parseHook as parseClaude } from '../src/adapters/claude-code.ts';
 import { DEFAULTS, loadConfig } from '../src/core/config.ts';
 import { decide, printsFiles } from '../src/core/rules.ts';
 import type { ToolOutput } from '../src/core/types.ts';
@@ -24,9 +25,20 @@ test('rules', () => {
   assert.equal(rule({ text: 'x'.repeat(15000), kind: 'mcp' }), 'pass');
 });
 
-test('commands that only print files are recognised', () => {
-  for (const c of ['cat a.ts', 'cd x && cat a.ts b.ts', "sed -n '1,80p' src/a.ts", 'cat a | head -50', 'head -c 100 f; tail f', 'echo x; cat a.ts 2>/dev/null']) assert.ok(printsFiles(c), c);
-  for (const c of ['npm test', 'npm test | tail -50', 'cat a && npm test', 'cat > f <<E\nx\nE', "sed -i 's/a/b/' f", 'git log', 'echo hi', 'cat a > b', 'cat', '']) assert.ok(!printsFiles(c), c);
+test('files printed through the shell pass, logs and anything that runs do not', () => {
+  const yes = ['cat a.ts', 'cd x && cat a.ts b.ts', "sed -n '1,80p' src/a.ts", 'cat a | head -50', 'head -c 100 f; tail f', 'echo x; cat a.ts 2>/dev/null',
+    'cat a.py b.py; grep -rn "__getattr__" src', 'cat a; grep -n "mypy\\|pyright\\|typing" p.toml | head -30; ls t', "sed -n '/def a/,/def b/p' a.py; git ls-files x", 'for f in a b; do cat $f; done', '(cat a; cat b)', 'cat a; git diff --stat; git log --oneline | head -3'];
+  const no = ['npm test', 'npm test | tail -50', 'cat a && npm test', 'cat > f <<E\nx\nE', "sed -i 's/a/b/' f", 'git log', 'echo hi', 'cat a > b', 'cat', '', 'cat build.log', 'tail -500 /tmp/x.output',
+    'cat a; git diff', 'grep -rn x src', 'cat $(make list)', 'cat a | sh', 'cat a; find . -exec rm {} +'];
+  for (const c of yes) { assert.ok(printsFiles(c), c); assert.equal(rule({ text: LONG, key: c }), 'pass-file-print', c); }
+  for (const c of no) { assert.ok(!printsFiles(c), c); assert.equal(rule({ text: LONG, key: c }), 'shell', c); }
+});
+
+test('reading a saved output counts as a read-back, by relative path too', () => {
+  for (const command of ['sed -n 45,110p .ctxkeep/s/*/T8.txt', 'cat /r/.ctxkeep/s/a/T1.txt']) {
+    const e = parseClaude({ hook_event_name: 'PostToolUse', session_id: 's', cwd: '/', tool_name: 'Bash', tool_use_id: 'x', tool_input: { command }, tool_response: { stdout: 'a', stderr: '' } });
+    assert.ok(e.type === 'output' && e.output.readsArchive, command);
+  }
 });
 
 test('bad config values fall back, and a zero tail keeps no tail', () => {

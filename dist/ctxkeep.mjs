@@ -42,7 +42,7 @@ var isObj = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var str = (v) => typeof v === "string" ? v : "";
 var PREVIEW = 2e3;
 var WRAPPER = 300;
-var SPILL_DIR = /[\\/]tool-results[\\/]|[\\/]\.ctxkeep[\\/]s[\\/]/;
+var SPILL_DIR = /[\\/]tool-results[\\/]|\.ctxkeep[\\/]s[\\/]/;
 var SPILLED = /^(<persisted-output>|Error: result \([\d,]+ characters)/;
 var spilledSize = (text) => Number(/^Error: result \(([\d,]+)/.exec(text)?.[1]?.replaceAll(",", "")) || 0;
 var kindOf = (tool) => tool === "Bash" ? "shell" : tool === "Read" ? "read" : tool.startsWith("mcp__") ? "mcp" : "other";
@@ -191,7 +191,7 @@ import path2 from "node:path";
 var isObj2 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var str2 = (v) => typeof v === "string" ? v : "";
 var SPILLED2 = /^Output too large to read at once \(([\d.]+) (B|KB|MB)\)/;
-var SPILL_FILE = /copilot-tool-output|[\\/]\.ctxkeep[\\/]s[\\/]/;
+var SPILL_FILE = /copilot-tool-output|\.ctxkeep[\\/]s[\\/]/;
 var BUILTIN = /* @__PURE__ */ new Set([
   "bash",
   "read_bash",
@@ -356,9 +356,15 @@ import { createHash } from "node:crypto";
 var estTokens = (chars) => Math.ceil(chars / 4);
 var sha = (s) => createHash("sha256").update(s).digest("hex");
 var SAMPLE = ".ctxkeep/s/00000000/T000.txt";
+var PRINTS = /^(cat|head|tail|nl|bat)\s+\S|^sed\s+-\w*n\w*\s+\S/;
+var LOOKS = /^(cat|head|tail|nl|bat|sed\s+-\w*n\w*|e?grep|rg|ls|find|wc|sort|uniq|cut|tr|pwd|git\s+(-C\s+\S+\s+)?(status|ls-files|check-ignore|grep|diff\s+--(stat|name-only)|log\s+--oneline))\b/;
 function printsFiles(command) {
-  const parts = command.split(/\s*(?:&&|\|\||[;|\n])\s*/).filter((p) => p && !/^(cd|echo|printf|true|#)\b|^#/.test(p));
-  return parts.length > 0 && /[\w./-]/.test(parts[0].split(/\s+/).slice(1).join("")) && parts.every((p) => /^(cat|head|tail|nl|bat)\b|^sed\s+(-\w*n\w*)\b/.test(p)) && !/>\s*[^&\s]|<</.test(command.replace(/2>\s*(&1|\/dev\/null)/g, ""));
+  if (/\.(log|out|output|jsonl)\b/.test(command)) return false;
+  const c = command.replace(/"(?:\\.|[^"\\])*"|'[^']*'/g, "q").replace(/\d?>\s*(&\d|\/dev\/null)/g, "");
+  if (/[<>`]|\$\(|\s-(exec|execdir|delete|ok)\b/.test(c)) return false;
+  const commands = c.split(/\s*(?:&&|\|\||[;\n])\s*/).map((p) => p.replace(/^[({\s]+|[)}\s]+$/g, "").replace(/^(do|then)\s+/, "")).filter((p) => p && !/^(cd|echo|printf|true|for|done|fi)\b|^#/.test(p));
+  const stages = commands.map((p) => p.split(/\s*\|\s*/));
+  return stages.some((p) => PRINTS.test(p[0])) && stages.flat().every((p) => LOOKS.test(p));
 }
 var notice = (label, file, hidden, total) => `[ctxkeep ${label}] ${hidden} of ${total} lines hidden. Full output: ${file}
 Search or read that file by line range if you need more. Do not rerun the command.`;
@@ -393,6 +399,7 @@ function decide(o, c, history, hash, label = "T000", file = SAMPLE) {
     rule = "repeat-read";
     note = "[ctxkeep] Unchanged since your last read; the same lines are above in this conversation.";
   } else if (o.kind === "shell" && original > c.shellLimit) {
+    if (o.key && printsFiles(o.key)) return pass("pass-file-print");
     const t = trimShell(o.text, c, label, file);
     if (!t) return pass("pass-long-lines");
     rule = "shell";
@@ -488,7 +495,6 @@ function toEntry(ev, c, history, label, ms, t = (/* @__PURE__ */ new Date()).toI
     failed: o.failed,
     spilled: o.spilled,
     readsArchive: o.readsArchive,
-    printsFiles: o.kind === "shell" && printsFiles(o.key ?? ""),
     id: o.id,
     ms: Math.round(ms * 10) / 10,
     ...done ? { on: true } : {}
@@ -601,8 +607,6 @@ var empty = () => ({
   replaced: 0,
   rerun: 0,
   shellTrims: 0,
-  fileReadGross: 0,
-  fileReadUsd: 0,
   readBack: 0,
   calChars: 0,
   calTokens: 0,
@@ -677,7 +681,6 @@ function add(T, entries, t, prices, logged) {
       T.notices += e.notice;
       net = g - e.notice;
       if (e.kind === "shell") T.shellTrims++;
-      if (e.printsFiles) T.fileReadGross += g;
     } else if (e.label) {
       T.labels += LABEL_COST;
       net = -LABEL_COST;
@@ -688,9 +691,7 @@ function add(T, entries, t, prices, logged) {
         T.savedPriced = false;
         return;
       }
-      const usd = net * (i ? p.read : c.write1h > c.write5m ? p.write1h : c.write5m ? p.write5m : p.input) / 1e6;
-      T.savedUsd += usd;
-      if (trims && e.printsFiles) T.fileReadUsd += usd;
+      T.savedUsd += net * (i ? p.read : c.write1h > c.write5m ? p.write1h : c.write5m ? p.write5m : p.input) / 1e6;
     });
   }
 }
@@ -719,10 +720,6 @@ function summarise(T) {
     netCostSavedUsd: est(cost, "estimated tokens x real later calls x list price"),
     netCostSavedPercent: est(pct, "of actual cost below; assumes trimming causes no extra calls"),
     netCostSavedPercentCalibrated: est(pct !== null && cpt ? r2(pct * 4 / cpt, 2) : null, "same, using measured characters per token instead of 4"),
-    fileReadsThroughShell: {
-      grossTokens: est(T.fileReadGross, "part of the shell rule: cat, sed -n, head or tail of a file, which the model may need in full"),
-      netCostSavedPercentWithout: est(pct === null ? null : r2((T.savedUsd - T.fileReadUsd) / T.actualUsd * 100, 2), "net cost saved if those pass untouched")
-    },
     gate: pct === null ? "unknown" : pct >= GATE ? `pass (>= ${GATE}%)` : `below ${GATE}%`,
     actualUsage: { apiCalls: real(T.calls), input: real(T.usage.input), cacheWrite5m: real(T.usage.write5m), cacheWrite1h: real(T.usage.write1h), cacheRead: real(T.usage.read), output: real(T.usage.output) },
     actualCostUsd: { ...real(actual), note: T.unpriced.length ? `no price for ${T.unpriced.join(", ")}` : "real tokens x list price" },
@@ -745,13 +742,11 @@ function format(s) {
     ["Tool output tokens", n(s.toolOutputTokens)],
     ["Gross tokens removed", n(s.grossTokensRemoved)],
     ...Object.entries(s.grossByRule).map(([k, v]) => [`  by ${k}`, n(v)]),
-    ["  of it, files via shell", n(s.fileReadsThroughShell.grossTokens)],
     ["Overhead", n(s.overheadTokens)],
     ["Net tokens saved", n(s.netTokensSaved)],
     ["Net cost saved", n(s.netCostSavedUsd, "$")],
     ["  share of actual cost", n(s.netCostSavedPercent, "", "%")],
     ["  same, calibrated", n(s.netCostSavedPercentCalibrated, "", "%")],
-    ["  without those files", n(s.fileReadsThroughShell.netCostSavedPercentWithout, "", "%")],
     ["  M0 gate", s.gate],
     ["Actual API calls", n(s.actualUsage.apiCalls)],
     ["  input", n(s.actualUsage.input)],

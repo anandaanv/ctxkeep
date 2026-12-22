@@ -9,7 +9,7 @@ const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 
 // Shapes below were recorded from Copilot CLI 1.0.129; see docs/findings.md.
 const SPILLED = /^Output too large to read at once \(([\d.]+) (B|KB|MB)\)/;
-const SPILL_FILE = /copilot-tool-output|[\\/]\.ctxkeep[\\/]s[\\/]/;
+const SPILL_FILE = /copilot-tool-output|\.ctxkeep[\\/]s[\\/]/;
 const BUILTIN = new Set(['bash', 'read_bash', 'stop_bash', 'list_bash', 'powershell', 'view', 'read', 'create', 'write', 'edit', 'skill', 'sql', 'grep', 'glob', 'task',
   'session_store_sql', 'read_agent', 'list_agents', 'write_agent', 'fetch_copilot_cli_documentation', 'run_dynamic_workflow', 'dynamic_workflows_manage']);
 function kindOf(tool: string): Kind {

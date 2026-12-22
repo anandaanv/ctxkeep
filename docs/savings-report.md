@@ -1,5 +1,7 @@
 # First savings report
 
+> These numbers come from the first rules, which also trimmed source files printed through the shell. Those now pass untouched, so today's rules would save less.
+
 2026-12-22, Claude Code 2.1.355, observe mode.
 
 ## Result

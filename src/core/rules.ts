@@ -10,10 +10,19 @@ export interface Decision { rule: string; original: number; sent: number; notice
 /** Stands in for a real label and archive path when only the size matters. */
 const SAMPLE = '.ctxkeep/s/00000000/T000.txt';
 
-/** A command that only prints files (cat, sed -n, head, tail, nl), possibly several joined together or cut by head or tail. */
+const PRINTS = /^(cat|head|tail|nl|bat)\s+\S|^sed\s+-\w*n\w*\s+\S/;
+const LOOKS = /^(cat|head|tail|nl|bat|sed\s+-\w*n\w*|e?grep|rg|ls|find|wc|sort|uniq|cut|tr|pwd|git\s+(-C\s+\S+\s+)?(status|ls-files|check-ignore|grep|diff\s+--(stat|name-only)|log\s+--oneline))\b/;
+/**
+ * A command that prints files, alone or joined with other look-ups such as grep and ls. The model reads source this way and
+ * mostly fetches what gets hidden straight back. Logs do not count, and neither does a command that also runs something else.
+ */
 export function printsFiles(command: string): boolean {
-  const parts = command.split(/\s*(?:&&|\|\||[;|\n])\s*/).filter((p) => p && !/^(cd|echo|printf|true|#)\b|^#/.test(p));
-  return parts.length > 0 && /[\w./-]/.test(parts[0]!.split(/\s+/).slice(1).join('')) && parts.every((p) => /^(cat|head|tail|nl|bat)\b|^sed\s+(-\w*n\w*)\b/.test(p)) && !/>\s*[^&\s]|<</.test(command.replace(/2>\s*(&1|\/dev\/null)/g, ''));
+  if (/\.(log|out|output|jsonl)\b/.test(command)) return false;
+  const c = command.replace(/"(?:\\.|[^"\\])*"|'[^']*'/g, 'q').replace(/\d?>\s*(&\d|\/dev\/null)/g, '');
+  if (/[<>`]|\$\(|\s-(exec|execdir|delete|ok)\b/.test(c)) return false;
+  const commands = c.split(/\s*(?:&&|\|\||[;\n])\s*/).map((p) => p.replace(/^[({\s]+|[)}\s]+$/g, '').replace(/^(do|then)\s+/, '')).filter((p) => p && !/^(cd|echo|printf|true|for|done|fi)\b|^#/.test(p));
+  const stages = commands.map((p) => p.split(/\s*\|\s*/));
+  return stages.some((p) => PRINTS.test(p[0]!)) && stages.flat().every((p) => LOOKS.test(p));
 }
 
 const notice = (label: string, file: string, hidden: number, total: number) =>
@@ -56,6 +65,7 @@ export function decide(o: ToolOutput, c: Config, history: Entry[], hash: string,
     rule = 'repeat-read';
     note = '[ctxkeep] Unchanged since your last read; the same lines are above in this conversation.';
   } else if (o.kind === 'shell' && original > c.shellLimit) {
+    if (o.key && printsFiles(o.key)) return pass('pass-file-print');
     const t = trimShell(o.text, c, label, file);
     if (!t) return pass('pass-long-lines');
     rule = 'shell'; body = t.body; note = t.notice;

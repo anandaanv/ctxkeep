@@ -56,7 +56,6 @@ export interface LogEntry {
   spilled: boolean;
   readsArchive: boolean;
   /** A shell command that only prints files, so its output is really a file read. */
-  printsFiles: boolean;
   id: string;
   ms: number;
   /** Set when the output really was replaced, rather than only measured. */

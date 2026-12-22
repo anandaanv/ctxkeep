@@ -11,7 +11,7 @@ Both are measured at the same point: the end of the first turn, before the measu
 | Cache write tokens | 72,103 | 62,569 | -13% |
 | Cache read tokens | 948,061 | 1,278,882 | +35% |
 | Output tokens | 8,780 | 10,077 | +15% |
-| Upstream tests on the result | 1,934 passed, 0 failed | not graded yet; the session reports its own suite passing | |
+| Upstream tests on the result | 1,934 passed, 0 failed | 1,936 passed, 0 failed | |
 
 **Trimming did not save money here.** It cut what was written to the cache, and the extra calls and output cost more than that.
 
@@ -22,4 +22,4 @@ Both are measured at the same point: the end of the first turn, before the measu
 
 The observe report for the "without" run had predicted a 10.2% saving. It assumes no extra calls, and one extra call costs about 2% of a session this size.
 
-What this points to: leave source files printed through the shell alone, and trim logs, test output and diffs.
+What changed as a result: source files printed through the shell now pass untouched, also when they are joined with `grep` or `ls`. Logs, test output and diffs are still trimmed. The report had also missed the read-back, because the model used a relative path; that is fixed.

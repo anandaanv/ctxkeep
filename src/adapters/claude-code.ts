@@ -9,7 +9,7 @@ const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 
 // Shapes below were recorded from Claude Code 2.1.355; see docs/findings.md.
 const PREVIEW = 2000, WRAPPER = 300;
-const SPILL_DIR = /[\\/]tool-results[\\/]|[\\/]\.ctxkeep[\\/]s[\\/]/;
+const SPILL_DIR = /[\\/]tool-results[\\/]|\.ctxkeep[\\/]s[\\/]/;
 const SPILLED = /^(<persisted-output>|Error: result \([\d,]+ characters)/;
 
 const spilledSize = (text: string) => Number(/^Error: result \(([\d,]+)/.exec(text)?.[1]?.replaceAll(',', '')) || 0;

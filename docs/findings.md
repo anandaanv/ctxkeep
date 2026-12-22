@@ -69,7 +69,7 @@ Setting `BASH_MAX_OUTPUT_LENGTH=100000` did not raise the Claude Code limit.
 ## What the spec got wrong
 
 1. **Characters / 4 undercounts tokens by about half.** The measured rate is about 2. This decides the M0 gate: see the [savings report](savings-report.md).
-2. **The shell rule trims file reads.** Models read files with `cat` and `sed -n`, which the spec's "file reads pass through" rule does not cover.
+2. **The shell rule trims file reads.** Models read files with `cat` and `sed -n`, which the spec's "file reads pass through" rule does not cover. In a [real run](with-without.md) the model fetched the hidden part straight back, so these now pass untouched.
 3. **Failed commands can't be trimmed in Claude Code.** The error-pattern rule therefore only helps commands that exit 0.
 4. **A hook can't archive every output byte for byte.** Above the harness limit it receives a cut version. The archive must copy the file the harness saved.
 5. **Replacing a shortened `Bash` output needs an extra step.** Changing `stdout` has no effect unless `persistedOutputPath` and `persistedOutputSize` are removed too.

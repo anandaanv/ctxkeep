@@ -69,4 +69,11 @@ It lets Claude run shell commands without asking, so use a machine or container 
 
 `CTXKEEP_USE_API_KEY=1` uses `ANTHROPIC_API_KEY` instead and adds the ping strategies. That costs real money, about $3 per run at most (`BUDGET`).
 
+### Long session: do citations pay off?
+
+    git -C . pull && node poc/live.mjs /tmp/cache-long /tmp/click 7df2f82305f20f1611a9668b38d26933b648d807 poc/long/tasks.json 2>&1 | tee /tmp/cache-long-result.txt
+    for a in baseline drop; do echo $a; PYTHONPATH=/tmp/cache-long/$a/work/src python3 poc/long/check.py; done
+
+Eight real Click issues, one after another in one session, with the 1-hour cache: everything kept (`baseline`) against cited lines only (`drop`). Each run stops at about $10 list price. The result line also says how often a dropped output was fetched back and what the same run would have cost with nothing dropped. `check.py` tests each issue from the outside: 0 of 8 pass before the work, and 8 of 8 with Click's own fixes.
+
 Without the proxy, `CLAUDE_CODE_PROMPT_CACHE_TTL=5m` sets the 5-minute cache in Claude Code itself, without pings.

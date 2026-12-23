@@ -24,7 +24,7 @@ http.createServer(async (req, res) => {
   const body = JSON.parse(b), main = body.tools?.length > 0, ping = body.max_tokens === 1; let u;
   try { u = bill(body, Date.now()); } catch (e) { res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: e.message } })); return; }
   const step = main && !ping ? steps[n++] : undefined, uses = step ? (step.parallel ?? [step]).filter((x) => x.name) : [];
-  const last = JSON.stringify(body.messages.at(-1)), seen = main && !ping ? [...last.matchAll(/\[ctxkeep (T\d+)\] (\d+) lines/g)] : [];
+  const last = JSON.stringify(body.messages.slice(body.messages.findLastIndex((m) => m.role === 'assistant') + 1)), seen = main && !ping ? [...last.matchAll(/\[ctxkeep (T\d+)\] (\d+) lines/g)] : [];
   const cites = seen.map(([, t, l]) => `<keep>${t} 1-${Math.max(1, Math.round(l / 10))}</keep>`).join('\n');
   const content = [...(cites ? [{ type: 'text', text: cites }] : []), ...uses.map((x, i) => ({ type: 'tool_use', id: `toolu_fake_${n}_${i}`, name: x.name, input: x.input }))];
   if (!uses.length) content.push({ type: 'text', text: 'done' });

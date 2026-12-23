@@ -32,11 +32,22 @@ Estimated on three real Click runs and one long session, from recorded token cou
 - Line numbers make a new output about 15% larger, more when its lines are short.
 - Dollars are list prices. On a subscription they stand in for usage limits.
 
+## One real run with only the 5-minute setting
+
+The same Click task, with Claude Code's own `CLAUDE_CODE_PROMPT_CACHE_TTL=5m` and no proxy: **$1.05, against $0.98 on average with the 1-hour cache.** That is not a fair comparison. The earlier runs found about 64,000 tokens of starting context already cached; this one had to write them. Adjusted for that by calculation, it is 24-29% cheaper, close to the estimate. It is one run, so this is a hint and not a result. It also shows the catch: a session that starts more than five minutes after the last one pays for its starting context again.
+
 ## Try it
 
     CTXKEEP_ARCHIVE=/tmp/ck CTXKEEP_LOG=/tmp/ck.jsonl CTXKEEP_TTL=5m CTXKEEP_KEEPALIVE=1 node poc/proxy.mjs 8787
     ANTHROPIC_BASE_URL=http://127.0.0.1:8787 claude
 
 `CTXKEEP_DROP=0` changes only the cache handling. The proxy listens on localhost, passes credentials through, and logs token counts only. If a rewrite fails, the original request is sent.
+
+## Compare on the real API
+
+    git clone https://github.com/pallets/click /tmp/click
+    ANTHROPIC_API_KEY=... node poc/live.mjs /tmp/cache-live /tmp/click 7df2f82305f20f1611a9668b38d26933b648d807 poc/task-click.md
+
+Runs the same task four times at once, one per strategy, and prints the real token counts and cost of each. Each run stops at $3 (`BUDGET`). It lets Claude run shell commands without asking, so use a machine or container where that is fine. The starting context may already be cached for some of the runs, so compare the write and read counts too, and check each `change.patch` with the test suite.
 
 Without the proxy, `CLAUDE_CODE_PROMPT_CACHE_TTL=5m` sets the 5-minute cache in Claude Code itself, without pings.

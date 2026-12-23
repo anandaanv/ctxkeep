@@ -22,7 +22,9 @@ const pings = new Map();
 function keepAlive(url, headers, body) {
   const id = JSON.stringify(body.messages[0]).slice(0, 4000);
   clearInterval(pings.get(id)?.timer);
-  const last = body.messages.at(-1), messages = [...body.messages.slice(0, -1), { ...last, content: Array.isArray(last.content) && !last.content.some((b) => b.cache_control) ? last.content.map((b) => (b.type === 'tool_result' ? { ...b, content: '.' } : b)) : last.content }];
+  // New outputs sit after the last reply, sometimes with a system message behind them.
+  const from = body.messages.findLastIndex((m) => m.role === 'assistant');
+  const messages = body.messages.map((m, i) => (i > from && Array.isArray(m.content) ? { ...m, content: m.content.map((b) => (b.type === 'tool_result' && !b.cache_control && JSON.stringify(b.content ?? '').includes('[ctxkeep T') ? { ...b, content: '.' } : b)) } : m));
   let n = 0;
   const timer = setInterval(async () => {
     if (++n > 13) return clearInterval(timer);

@@ -45,11 +45,11 @@ The Click task once per strategy, side by side, on a Claude subscription (dollar
 |---|---|---|---|---|---|
 | 1-hour cache, keep everything | $0.818 | 7 | $0.643 | 79.7% | passes |
 | 5-minute cache, keep everything | $0.796 | 11 | $0.567 | 87.3% | passes |
-| 5-minute cache, keep only cited lines | **$0.642** | 8 | **$0.424** | 71.3% | passes |
+| 5-minute cache, keep only cited lines | **$0.642** | 8 | **$0.425** | 71.3% | passes |
 
 - The real API accepted every rewritten request: no errors and no rejected thinking. The model cited 7 of 8 outputs that it had answered.
 - One run each, and the runs differ in calls and output, so the gaps are not reliable. The three-run comparison of the same setup varied by about 10% either way.
-- A fairer view is the last run against itself. Had it dropped nothing, it would have cost about $0.65-0.69 with the 5-minute cache and $0.86-0.93 with the 1-hour cache (estimated from its log). So on a task this short, **most of the saving comes from the 5-minute cache, and the citations add only a few percent.** Longer sessions should gain more; that is not measured.
+- A fairer view is the last run against itself. Had it dropped nothing, it would have cost about $0.64-0.69 with the 5-minute cache and $0.85-0.93 with the 1-hour cache (estimated from its log). So on a task this short, **most of the saving comes from the 5-minute cache, and the citations add 0-7%.** Longer sessions should gain more; that is not measured.
 
 ## Try it
 

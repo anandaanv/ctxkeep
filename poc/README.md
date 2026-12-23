@@ -22,6 +22,7 @@ Estimated on three real Click runs and one long session, from recorded token cou
 - **Writes, not hits.** A 1-hour write costs 40 times a read. Dropping after one look has a *lower* hit rate than today (91% against 94%) and still costs less.
 - **Never remove something that is already cached.** Everything behind it is written again. That is why batches lose.
 - **Put the marker in front of a new output.** It is then paid once as plain input and never written.
+- **Mind the saved thinking.** Newer models tie each thinking block to everything in front of it and reject a request where that changed ([docs](https://platform.claude.com/docs/en/build-with-claude/preserved-thinking)). So when an output is cut, the one reply that saw it in full loses its thinking. Later replies keep theirs. `fake-api.mjs` enforces the rule. What the lost thinking does to the quality of the work is not measured yet.
 - **No state.** `rewrite.mjs` works from the request alone, so a dropped output is byte-identical every time.
 
 ## What is tested, and what is not
@@ -43,11 +44,15 @@ The same Click task, with Claude Code's own `CLAUDE_CODE_PROMPT_CACHE_TTL=5m` an
 
 `CTXKEEP_DROP=0` changes only the cache handling. The proxy listens on localhost, passes credentials through, and logs token counts only. If a rewrite fails, the original request is sent.
 
-## Compare on the real API
+## Compare on the real API, with your Claude login
 
     git clone https://github.com/pallets/click /tmp/click
-    ANTHROPIC_API_KEY=... node poc/live.mjs /tmp/cache-live /tmp/click 7df2f82305f20f1611a9668b38d26933b648d807 poc/task-click.md
+    node poc/live.mjs /tmp/cache-live /tmp/click 7df2f82305f20f1611a9668b38d26933b648d807 poc/task-click.md
 
-Runs the same task four times at once, one per strategy, and prints the real token counts and cost of each. Each run stops at $3 (`BUDGET`). It lets Claude run shell commands without asking, so use a machine or container where that is fine. The starting context may already be cached for some of the runs, so compare the write and read counts too, and check each `change.patch` with the test suite.
+Run it on a machine where `claude` is signed in. It runs the same task three times at once (1-hour cache, 5-minute cache, and 5-minute cache with citations) and prints the real token counts of each. The runs count against your plan's limits; the dollar figures are list prices for comparison only. Setting just `ANTHROPIC_BASE_URL` keeps the subscription login active ([docs](https://code.claude.com/docs/en/llm-gateway)); the proxy forwards the login header and does not store or log it. It sends no keep-alive pings in this mode, because those would be requests that Claude Code did not make.
+
+It lets Claude run shell commands without asking, so use a machine or container where that is fine. The starting context may already be cached for some runs, so compare the write and read counts too, and check each `change.patch` with the test suite.
+
+`CTXKEEP_USE_API_KEY=1` uses `ANTHROPIC_API_KEY` instead and adds the ping strategies. That costs real money, about $3 per run at most (`BUDGET`).
 
 Without the proxy, `CLAUDE_CODE_PROMPT_CACHE_TTL=5m` sets the 5-minute cache in Claude Code itself, without pings.

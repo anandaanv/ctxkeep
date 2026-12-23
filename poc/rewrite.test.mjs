@@ -25,6 +25,11 @@ test('a new output is shown in full behind the marker, then only the cited lines
   assert.equal(t(6), 'short'); assert.match(t(8), /^\[ctxkeep T3\] 0 of 200/);
   assert.deepEqual([stats.fresh, stats.dropped, stats.uncited], [1, 2, 1]);
 });
+test('only the reply that saw a cut output in full loses its thinking', () => {
+  const think = (m, t) => ({ ...m, content: [{ type: 'thinking', thinking: t, signature: t }, ...m.content] });
+  const ms = [{ role: 'user', content: 'go' }, think(use('1'), 'a'), res('1', big('a')), think(use('2', '<keep>T1 1</keep>'), 'b'), res('2', big('b')), think(use('3', 'not cited'), 'c'), res('3', 'short'), think(use('4'), 'd'), res('4', 'x')];
+  assert.equal(JSON.stringify(rewrite(body(ms)).body.messages).match(/"thinking":"."/g).join(), ['a', 'c', 'd'].map((x) => `"thinking":"${x}"`).join());
+});
 test('failed outputs, images and side requests are left alone', () => {
   const img = [{ type: 'image', source: {} }];
   const b = rewrite(body([{ role: 'user', content: 'go' }, use('1'), res('1', big('a'), { is_error: true }), use('2'), res('2', img)])).body.messages;

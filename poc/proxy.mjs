@@ -50,7 +50,7 @@ http.createServer(async (req, res) => {
     res.end();
     if (sent) {
       const num = (s, k) => Number([...s.matchAll(new RegExp(`"${k}":\\s*(\\d+)`, 'g'))].at(-1)?.[1] ?? 0);
-      log({ status: up.status, ...stats, input: num(head, 'input_tokens'), write: num(head, 'cache_creation_input_tokens'), read: num(head, 'cache_read_input_tokens'), output: num(tail, 'output_tokens') });
+      log({ status: up.status, ...(head.includes('bound to a different conversation') ? { thinkingRejected: true } : {}), ...stats, input: num(head, 'input_tokens'), write: num(head, 'cache_creation_input_tokens'), read: num(head, 'cache_read_input_tokens'), output: num(tail, 'output_tokens') });
       if (env.CTXKEEP_KEEPALIVE && up.ok) keepAlive(url, headers, sent);
     }
   } catch (e) { log({ error: e.name }); if (!res.headersSent) res.writeHead(502, { 'content-type': 'application/json' }); res.end('{"type":"error","error":{"type":"api_error","message":"ctxkeep proxy could not reach the API"}}'); }

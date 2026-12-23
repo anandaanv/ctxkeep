@@ -28,7 +28,7 @@ Estimated on three real Click runs and one long session, from recorded token cou
 ## What is tested, and what is not
 
 - With the real `claude` CLI against `fake-api.mjs`, which bills by the cache rules: every call read exactly the prefix that the previous call had left. Pings carried the cache over pauses longer than its lifetime.
-- **Not tested: the real API, and whether a real model cites well.** The fake model cites the first 10% of each output. If it cites too little, it has to fetch the output again; the simulator's last column shows how many extra calls each strategy can afford.
+- **Barely tested: how well a real model cites** (one run, see below). The fake model cites the first 10% of each output. If it cites too little, it has to fetch the output again; the simulator's last column shows how many extra calls each strategy can afford.
 - Pings after the last call are wasted: up to 13 of them, about $0.03 each at 150,000 tokens. The estimates leave that out.
 - Line numbers make a new output about 15% larger, more when its lines are short.
 - Dollars are list prices. On a subscription they stand in for usage limits.
@@ -36,6 +36,20 @@ Estimated on three real Click runs and one long session, from recorded token cou
 ## One real run with only the 5-minute setting
 
 The same Click task, with Claude Code's own `CLAUDE_CODE_PROMPT_CACHE_TTL=5m` and no proxy: **$1.05, against $0.98 on average with the 1-hour cache.** That is not a fair comparison. The earlier runs found about 64,000 tokens of starting context already cached; this one had to write them. Adjusted for that by calculation, it is 24-29% cheaper, close to the estimate. It is one run, so this is a hint and not a result. It also shows the catch: a session that starts more than five minutes after the last one pays for its starting context again.
+
+## First real run through the proxy
+
+The Click task once per strategy, side by side, on a Claude subscription (dollars are list prices):
+
+| Strategy | Cost | Calls | Without output tokens | Hit rate | Own test suite |
+|---|---|---|---|---|---|
+| 1-hour cache, keep everything | $0.818 | 7 | $0.643 | 79.7% | passes |
+| 5-minute cache, keep everything | $0.796 | 11 | $0.567 | 87.3% | passes |
+| 5-minute cache, keep only cited lines | **$0.642** | 8 | **$0.424** | 71.3% | passes |
+
+- The real API accepted every rewritten request: no errors and no rejected thinking. The model cited 7 of 8 outputs that it had answered.
+- One run each, and the runs differ in calls and output, so the gaps are not reliable. The three-run comparison of the same setup varied by about 10% either way.
+- A fairer view is the last run against itself. Had it dropped nothing, it would have cost about $0.65-0.69 with the 5-minute cache and $0.86-0.93 with the 1-hour cache (estimated from its log). So on a task this short, **most of the saving comes from the 5-minute cache, and the citations add only a few percent.** Longer sessions should gain more; that is not measured.
 
 ## Try it
 
